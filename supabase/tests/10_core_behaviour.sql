@@ -160,3 +160,12 @@ SELECT pg_temp.check((SELECT bool_or(b ->> 'code' = 'sole_owner') FROM jsonb_arr
 
 RESET ROLE;
 SELECT 'core behaviour: all checks passed' AS result;
+
+-- Train's model prices (20261129130000_ref_ai_prices_train.sql).
+RESET ROLE;
+SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'gpt-5.4-mini', now(), 1000000, 0, 1000000, 0, 0)) = 5.25,
+  'gpt-5.4-mini: 1M in and 1M out cost $5.25');
+SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'gpt-realtime-2:audio', now(), 1000000, 500000, 0, 0, 0)) = 16.2,
+  'realtime audio tokens are priced on their own row, cached input at the cached rate');
+SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'tts-1', now(), 0, 0, 0, 0, 2000)) = 0.03,
+  'tts-1 is priced by characters');
