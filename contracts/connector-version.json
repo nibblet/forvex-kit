@@ -1,0 +1,8 @@
+{
+  "connectorContractVersion": "1.0.0",
+  "canonicalSource": "forvex-kit/contracts/CONNECTOR.md",
+  "header": "Forvex-Connector-Version",
+  "scope": "connector:v1",
+  "status": "draft",
+  "description": "Version of the one-way connector from forvex-apps apps to reecosystem (through REcontrol). Clients send the major.minor in the Forvex-Connector-Version header. Additive changes bump the minor; anything else is a new major."
+}

@@ -1,0 +1,33 @@
+name: Core migrations
+
+# Applies every forvex-apps core migration to a fresh Postgres 17 and runs the behaviour
+# tests in supabase/tests. Needs no secrets and never touches the real project.
+
+on:
+  pull_request:
+    paths: [supabase/**, scripts/test-migrations.sh, .github/workflows/migrations.yml]
+  push:
+    branches: [main]
+    paths: [supabase/**, scripts/test-migrations.sh, .github/workflows/migrations.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply migrations and run tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: bash scripts/test-migrations.sh

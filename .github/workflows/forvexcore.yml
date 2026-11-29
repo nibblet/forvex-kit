@@ -1,0 +1,50 @@
+name: ForvexCore
+
+# Builds the ForvexCore Swift package for the iOS Simulator and runs its tests.
+# Runs only when the package changes. macOS runners count against Actions minutes at the
+# macOS rate, so a new push cancels the run it replaces. Needs no secrets.
+
+on:
+  pull_request:
+    paths:
+      - Package.swift
+      - ios/ForvexCore/**
+      - .github/workflows/forvexcore.yml
+  push:
+    branches: [main]
+    paths:
+      - Package.swift
+      - ios/ForvexCore/**
+      - .github/workflows/forvexcore.yml
+
+concurrency:
+  group: forvexcore-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the newest Xcode 26
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "$xcode"; fi
+          xcodebuild -version
+
+      - name: Build for the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -scheme ForvexCore \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+
+      - name: Run the tests (macOS host)
+        run: swift test
