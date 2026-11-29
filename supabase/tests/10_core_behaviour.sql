@@ -1,0 +1,162 @@
+-- Behaviour tests for the forvex-apps core. Run by scripts/test-migrations.sh.
+-- Each block acts as a person (authenticated + a sub claim) or as the server (service_role).
+
+\set ON_ERROR_STOP 1
+
+CREATE OR REPLACE FUNCTION pg_temp.as_user(p_id uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', p_id::text, false);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', false);
+  EXECUTE 'SET ROLE authenticated';
+END $$;
+CREATE OR REPLACE FUNCTION pg_temp.as_server() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', false);
+  PERFORM set_config('request.jwt.claim.role', 'service_role', false);
+  EXECUTE 'SET ROLE service_role';
+END $$;
+CREATE OR REPLACE FUNCTION pg_temp.check(p_ok boolean, p_what text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF p_ok IS NOT TRUE THEN RAISE EXCEPTION 'FAILED: %', p_what; END IF;
+  RAISE NOTICE 'ok  %', p_what;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.as_user(uuid), pg_temp.as_server(), pg_temp.check(boolean, text) TO PUBLIC;
+
+INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
+  ('00000000-0000-0000-0000-00000000000a', 'ann@example.com', '{"full_name":"Ann"}'),
+  ('00000000-0000-0000-0000-00000000000b', 'bob@example.com', '{"full_name":"Bob"}'),
+  ('00000000-0000-0000-0000-00000000000c', 'cat@example.com', '{}');
+
+-- 1. First sign-in makes one personal workspace, and repeats are safe.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT core.start_workspace('train') AS s1 \gset
+SELECT core.start_workspace('build') AS s2 \gset
+SELECT pg_temp.check((:'s1'::jsonb ->> 'workspace_id') = (:'s2'::jsonb ->> 'workspace_id'), 'Train and Build share the personal workspace');
+SELECT pg_temp.check((:'s1'::jsonb ->> 'role') = 'owner', 'first sign-in is the owner');
+SELECT pg_temp.check((:'s1'::jsonb -> 'plan' ->> 'tier') = 'free', 'new Train entitlement is free');
+SELECT pg_temp.check((SELECT count(*) FROM core.workspaces) = 1, 'Ann sees one workspace');
+SELECT pg_temp.check((SELECT name FROM core.workspaces) = 'Ann''s workspace', 'workspace named after the person');
+SELECT (:'s1'::jsonb ->> 'workspace_id') AS ws_a \gset
+SELECT set_config('t.ws_a', :'ws_a', false);
+
+-- 2. Another person sees nothing of Ann's.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+SELECT core.start_workspace('build') AS sb \gset
+SELECT (:'sb'::jsonb ->> 'workspace_id') AS ws_b \gset
+SELECT pg_temp.check((SELECT count(*) FROM core.workspaces WHERE id = :'ws_a') = 0, 'Bob cannot read Ann''s workspace');
+SELECT pg_temp.check((SELECT count(*) FROM core.entitlements WHERE workspace_id = :'ws_a') = 0, 'Bob cannot read Ann''s entitlements');
+DO $$ BEGIN
+  PERFORM core.check_limit(current_setting('t.ws_a', true)::uuid, auth.uid(), 'build', 'build.ai_estimate');
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  Bob cannot check Ann''s limits'; END $$;
+
+-- 3. Train: 10 free sessions per person, lifetime; idempotent; the 11th is refused.
+SELECT pg_temp.as_server();
+SELECT pg_temp.check((core.check_limit(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'train', 'train.session') ->> 'remaining')::int = 10, '10 free Train sessions to start');
+DO $$ DECLARE i int; r jsonb; BEGIN
+  FOR i IN 1..10 LOOP
+    r := core.record_usage(current_setting('t.ws_a')::uuid, '00000000-0000-0000-0000-00000000000a', 'train', 'train.session', 'sess-' || i);
+    IF NOT (r ->> 'recorded')::boolean THEN RAISE EXCEPTION 'FAILED: session % not recorded', i; END IF;
+  END LOOP;
+END $$ ;
+SELECT core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'train', 'train.session', 'sess-3') AS dup \gset
+SELECT pg_temp.check((:'dup'::jsonb ->> 'duplicate')::boolean AND (:'dup'::jsonb ->> 'usage_event_id') IS NOT NULL, 'a retried session counts once and returns the first event');
+SELECT core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'train', 'train.session', 'sess-11') AS over \gset
+SELECT pg_temp.check(NOT (:'over'::jsonb ->> 'recorded')::boolean AND (:'over'::jsonb ->> 'reason') = 'limit_reached', 'the 11th free session is refused');
+SELECT pg_temp.check((SELECT count(*) FROM core.usage_events WHERE app = 'train') = 10, 'exactly 10 usage events');
+
+-- 4. Build: 1 AI estimate a month on Free; Pro after a verified purchase; Free again after expiry.
+SELECT pg_temp.check((core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'build', 'build.ai_estimate', 'est-1') ->> 'recorded')::boolean, 'first AI estimate on Free');
+SELECT pg_temp.check(NOT (core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'build', 'build.ai_estimate', 'est-2') ->> 'recorded')::boolean, 'second AI estimate this month refused on Free');
+SELECT core.apply_app_store_subscription('otx-1', :'ws_a', '00000000-0000-0000-0000-00000000000a', 'app.forvex.rebuild',
+  'app.forvex.rebuild.pro.monthly', 'active', now() + interval '30 days', 'tx-1', NULL, 'Sandbox') AS sub \gset
+SELECT pg_temp.check((:'sub'::jsonb ->> 'tier') = 'pro', 'purchase puts the workspace on Pro');
+SELECT pg_temp.check((core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'build', 'build.ai_estimate', 'est-2') ->> 'remaining')::int = 58, 'Pro allows 60 a month (2 used)');
+SELECT core.apply_app_store_subscription('otx-1', '00000000-0000-0000-0000-0000000000ff', NULL, 'app.forvex.rebuild',
+  'app.forvex.rebuild.pro.monthly', 'expired', now() - interval '1 day', 'tx-2', 'EXPIRED', 'Sandbox') AS sub2 \gset
+SELECT pg_temp.check((:'sub2'::jsonb ->> 'workspace_id') = :'ws_a', 'a later notification cannot move the subscription');
+SELECT pg_temp.check((:'sub2'::jsonb ->> 'tier') = 'free', 'expiry returns the workspace to Free');
+SELECT pg_temp.check((core.apply_app_store_subscription('otx-2', :'ws_a', NULL, 'app.forvex.train',
+  'app.forvex.rebuild.pro.monthly', 'active', now() + interval '30 days', 'tx-3', NULL, 'Sandbox') ->> 'error') = 'bundle_mismatch',
+  'a product from another app''s bundle is refused');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+DO $$ BEGIN
+  PERFORM core.apply_app_store_subscription('otx-3', current_setting('t.ws_a')::uuid, auth.uid(), 'app.forvex.rebuild',
+    'app.forvex.rebuild.pro.monthly', 'active', now() + interval '30 days', 'tx', NULL, 'Sandbox');
+  RAISE EXCEPTION 'FAILED: a person recorded their own purchase';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  only the server records purchases'; END $$;
+
+-- 5. Properties: one per address per workspace, facts ranked by source.
+SELECT core.resolve_property(:'ws_a', '12 Main St.', 'Louisville', 'ky', '40202') AS p1 \gset
+SELECT core.resolve_property(:'ws_a', '12  MAIN ST', 'louisville', 'KY', '40202') AS p2 \gset
+SELECT pg_temp.check((:'p1'::jsonb ->> 'property_id') = (:'p2'::jsonb ->> 'property_id'), 'the same address resolves to one property');
+SELECT pg_temp.check((SELECT normalized_address FROM core.properties) = '12 MAIN ST LOUISVILLE KY 40202', 'address normalised like reecosystem');
+SELECT (:'p1'::jsonb ->> 'property_id') AS prop \gset
+SELECT pg_temp.as_server();
+SELECT core.set_property_fact(:'prop', 'sqft', '1500', 'ai', 'build');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT core.set_property_fact(:'prop', 'sqft', '1420', 'user', 'build');
+SELECT pg_temp.as_server();
+SELECT core.set_property_fact(:'prop', 'sqft', '1600', 'ai', 'deal');
+SELECT pg_temp.check((SELECT sqft FROM core.properties WHERE id = :'prop') = 1420, 'a person''s own fact beats a newer AI fact');
+SELECT pg_temp.check((SELECT count(*) FROM core.property_facts WHERE property_id = :'prop') = 3, 'every fact is kept with its source');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+DO $$ BEGIN
+  PERFORM core.resolve_property(current_setting('t.ws_a')::uuid, '1 Elm St', 'Louisville', 'KY', '40202');
+  RAISE EXCEPTION 'FAILED: Bob added a property to Ann''s workspace';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  outsiders cannot add properties'; END $$;
+
+-- 6. Invites: Ann invites Bob as a member; the workspace becomes a team.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT core.rpc_create_invite(:'ws_a', 'bob@example.com', 'member', repeat('a', 64));
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+SELECT core.rpc_accept_invite(repeat('a', 64));
+SELECT pg_temp.check((SELECT kind FROM core.workspaces WHERE id = :'ws_a') = 'team', 'a second member makes it a team workspace');
+SELECT pg_temp.check((SELECT count(*) FROM core.properties WHERE workspace_id = :'ws_a') = 1, 'the new member sees the workspace''s house');
+DO $$ BEGIN
+  PERFORM core.rpc_set_member_role(current_setting('t.ws_a')::uuid, auth.uid(), 'owner');
+  RAISE EXCEPTION 'FAILED: a member made themselves owner';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  members cannot promote themselves'; END $$;
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+DO $$ BEGIN
+  PERFORM core.rpc_remove_member(current_setting('t.ws_a')::uuid, auth.uid());
+  RAISE EXCEPTION 'FAILED: the only owner left';
+EXCEPTION WHEN raise_exception THEN RAISE NOTICE 'ok  the only owner cannot leave'; END $$;
+
+-- 7. Events and files.
+SELECT core.emit_event(:'ws_a', 'build', 'build.estimate.saved', 'estimate', gen_random_uuid(), :'prop', '{"total": 42000}');
+SELECT pg_temp.check((SELECT count(*) FROM core.events WHERE workspace_id = :'ws_a') = 1, 'event recorded');
+DO $$ BEGIN
+  INSERT INTO core.files (workspace_id, app, bucket, path, created_by)
+  VALUES (current_setting('t.ws_a')::uuid, 'build', 'build-media', 'not-a-workspace/build/x.jpg', auth.uid());
+  RAISE EXCEPTION 'FAILED: a file outside the workspace folder';
+EXCEPTION WHEN check_violation THEN RAISE NOTICE 'ok  file paths start with workspace and app'; END $$;
+
+-- 8. AI calls priced in dollars from the dated price table.
+SELECT pg_temp.as_server();
+INSERT INTO ref.ai_prices (provider, model, effective_from, input_usd_per_mtok, cached_input_usd_per_mtok, output_usd_per_mtok)
+VALUES ('test', 'model-1', '2026-01-01', 2.00, 0.50, 8.00), ('test', 'model-1', '2099-01-01', 99, 99, 99);
+SELECT core.record_ai_call('build', 'build.estimate', :'ws_a', '00000000-0000-0000-0000-00000000000a', 'test', 'model-1',
+  1000000, 200000, 100000) AS call \gset
+SELECT pg_temp.check((:'call'::jsonb ->> 'cost_usd')::numeric = 2.5, 'cost = 0.8M x $2 + 0.2M x $0.50 + 0.1M x $8 = $2.50');
+SELECT pg_temp.check((core.record_ai_call('build', 'build.estimate', :'ws_a', NULL, 'test', 'unknown', 10, 0, 10) ->> 'priced')::boolean = false, 'unpriced model still recorded');
+SELECT pg_temp.check((core.ai_budget(:'ws_a', 'build') ->> 'allowed')::boolean, 'under the $5 daily cap');
+
+-- 9. Account deletion. Cat uses only Scan: the login and her personal workspace go.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+SELECT core.start_workspace('scan') AS sc \gset
+SELECT core.rpc_account_deletion_plan('scan', 'app') AS plan \gset
+SELECT pg_temp.check((:'plan'::jsonb ->> 'login') = 'delete' AND jsonb_array_length(:'plan'::jsonb -> 'blockers') = 0, 'Scan-only account: the login will be deleted');
+SELECT core.rpc_delete_account('scan', 'app', 'DELETE');
+RESET ROLE;
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM auth.users WHERE id = '00000000-0000-0000-0000-00000000000c'), 'Cat''s login is gone');
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM core.workspaces WHERE id = (:'sc'::jsonb ->> 'workspace_id')::uuid), 'her personal workspace is gone');
+SELECT pg_temp.check((SELECT login_deleted AND user_id IS NULL FROM core.account_deletions) , 'deletion logged without the person');
+
+-- Ann owns a team workspace with Bob in it and uses Train, which has not shipped its purge.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT core.rpc_account_deletion_plan('train', 'everything') AS plan2 \gset
+SELECT pg_temp.check((SELECT bool_or(b ->> 'code' = 'app_not_ready') FROM jsonb_array_elements(:'plan2'::jsonb -> 'blockers') b), 'apps without a purge block deletion');
+SELECT pg_temp.check((SELECT bool_or(b ->> 'code' = 'sole_owner') FROM jsonb_array_elements(:'plan2'::jsonb -> 'blockers') b), 'the sole owner of a shared workspace is stopped');
+
+RESET ROLE;
+SELECT 'core behaviour: all checks passed' AS result;

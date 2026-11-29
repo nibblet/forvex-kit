@@ -1,0 +1,2 @@
+# Minimal config so `supabase link` and `supabase db push` work from this repo.
+project_id = "forvex-apps"
