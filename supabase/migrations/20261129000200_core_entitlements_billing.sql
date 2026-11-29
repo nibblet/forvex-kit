@@ -494,6 +494,7 @@ DECLARE
   v_tier text;
   v_limit core.plan_limits%ROWTYPE;
   v_has_limit boolean;
+  v_event_id bigint;
   r record;
 BEGIN
   IF NOT core.is_service_role() THEN
@@ -505,7 +506,8 @@ BEGIN
 
   IF EXISTS (SELECT 1 FROM core.usage_events WHERE app = p_app AND idempotency_key = p_idempotency_key) THEN
     v_check := core.check_limit(p_workspace_id, p_user_id, p_app, p_meter, 0);
-    RETURN v_check || jsonb_build_object('recorded', false, 'duplicate', true);
+    RETURN v_check || jsonb_build_object('recorded', false, 'duplicate', true, 'usage_event_id',
+      (SELECT id FROM core.usage_events WHERE app = p_app AND idempotency_key = p_idempotency_key));
   END IF;
 
   v_tier := core.workspace_tier(p_workspace_id, p_app);
@@ -531,7 +533,8 @@ BEGIN
   END IF;
 
   INSERT INTO core.usage_events (app, meter, workspace_id, user_id, quantity, idempotency_key, metadata)
-  VALUES (p_app, p_meter, p_workspace_id, p_user_id, p_quantity, p_idempotency_key, coalesce(p_metadata, '{}'::jsonb));
+  VALUES (p_app, p_meter, p_workspace_id, p_user_id, p_quantity, p_idempotency_key, coalesce(p_metadata, '{}'::jsonb))
+  RETURNING id INTO v_event_id;
 
   -- Keep every total a report might ask for: workspace month and lifetime, person lifetime.
   FOR r IN
@@ -549,7 +552,7 @@ BEGIN
   END LOOP;
 
   v_check := core.check_limit(p_workspace_id, p_user_id, p_app, p_meter, 0);
-  RETURN v_check || jsonb_build_object('recorded', true, 'allowed', true);
+  RETURN v_check || jsonb_build_object('recorded', true, 'allowed', true, 'usage_event_id', v_event_id);
 END;
 $$;
 

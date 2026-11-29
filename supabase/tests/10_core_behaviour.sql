@@ -59,7 +59,7 @@ DO $$ DECLARE i int; r jsonb; BEGIN
   END LOOP;
 END $$ ;
 SELECT core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'train', 'train.session', 'sess-3') AS dup \gset
-SELECT pg_temp.check((:'dup'::jsonb ->> 'duplicate')::boolean, 'a retried session counts once');
+SELECT pg_temp.check((:'dup'::jsonb ->> 'duplicate')::boolean AND (:'dup'::jsonb ->> 'usage_event_id') IS NOT NULL, 'a retried session counts once and returns the first event');
 SELECT core.record_usage(:'ws_a', '00000000-0000-0000-0000-00000000000a', 'train', 'train.session', 'sess-11') AS over \gset
 SELECT pg_temp.check(NOT (:'over'::jsonb ->> 'recorded')::boolean AND (:'over'::jsonb ->> 'reason') = 'limit_reached', 'the 11th free session is refused');
 SELECT pg_temp.check((SELECT count(*) FROM core.usage_events WHERE app = 'train') = 10, 'exactly 10 usage events');
