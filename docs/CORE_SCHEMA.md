@@ -34,8 +34,11 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | AI | `core.ai_calls` | One row per model call: feature, tokens, audio, `cost_usd` (400 days) |
 | | `ref.ai_prices` | Dated prices per provider and model |
 | House | `core.properties` | Address identity, location, current physical facts |
-| | `core.property_facts` | Every fact with source and date |
-| | `ref.public_record_cache` | Public-record lookups, cached once for everyone |
+| | `core.property_facts` | Every fact with source kind (`user` > `county` > `public_record` > `import` > `ai`), provider (`rentcast`, `realie`…) and date. Fields: the property columns plus stories, roof, foundation, exterior, architecture style, heating and cooling (`{has, type}`), subdivision, zoning, legal description, owner occupied |
+| | `core.property_current_facts` (view) | The winning value of every field, with source, provider and date |
+| | `ref.public_record_cache` | Public-record lookups, cached once for everyone (RentCast 12 months, others 180 days). The only place owner names and mailing addresses are kept |
+| | `ref.public_record_calls` | Lookups per provider per UTC month, shared by every app |
+| | `ref.property_sales`, `ref.property_taxes` | Sale history and tax years, global, keyed by parcel (APN and county), address hash as fallback |
 | Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id |
 | Files | `core.files` | Storage objects, path `{workspace}/{app}/…` |
 | Connector | `core.connector_links` | A workspace's optional link to reecosystem (encrypted token) |
@@ -54,7 +57,9 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.rpc_workspace_plan(workspace_id, app)` | member | The Plan row: tier, trial, billing status, renewal |
 | `core.rpc_create_invite`, `rpc_accept_invite`, `rpc_set_member_role`, `rpc_remove_member` | owner, admin, invitee | Membership changes. A workspace always keeps an owner |
 | `core.resolve_property(workspace_id, address…, apn?, county?)` | member | The only way to create a property |
-| `core.set_property_fact(property_id, field, value, source)` | member (`user` source), server (others) | Records a fact and refreshes the current value |
+| `core.set_property_fact(property_id, field, value, source, app?, source_ref?, observed_at?, provider?)` | member (`user` source), server (others) | Records a fact (skips a repeat of the newest value from the same source and provider) and refreshes the column, when the field is one |
+| `core.property_history(property_id)` | viewer | The house's sales and tax years, newest first |
+| `core.public_record_get`, `_save`, `_reserve`, `_release`, `_usage`, `_save_history` | server | The public-record cache, the central monthly lookup count, and sales and taxes (`ref` isn't served by the API) |
 | `core.emit_event(workspace_id, app, kind, …)` | member, server | Appends to the ledger |
 | `core.check_limit(workspace_id, user_id, app, meter)` | member (for themselves), server | Allowed, used, remaining, resets_at |
 | `core.record_usage(…, idempotency_key)` | server | Records a paid action, enforces the limit atomically |
