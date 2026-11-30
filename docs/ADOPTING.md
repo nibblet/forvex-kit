@@ -53,3 +53,13 @@ behind `features.readvise_link` or the private build.
 ## 5. forvex.json
 
 Set `"supabase": "forvex-apps"` on the app's registry card.
+
+## 6. An app with no accounts (Proof & Ash)
+
+Proof & Ash keeps every owner's data on the phone and in their own iCloud, and promises "no
+account". It uses forvex-apps only for its shared catalog. Its `core.apps` row is
+`self_serve = false` with the no-op deletion plan, and it never calls `core.start_workspace` or
+uses the shared Keychain sign-in. Its `proofash` schema holds reference data with no
+`workspace_id`: anyone can read it, and the people in `proofash.maintainers` can write it.
+Maintainers sign in with Apple, and the session stays local to the app. If the app later
+syncs owners' data, it follows sections 1 to 3 like any other app.
