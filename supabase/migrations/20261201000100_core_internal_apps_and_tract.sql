@@ -12,7 +12,8 @@
 --     now a workspace only came from a first sign-in, and it was personal.
 --   * The forVEX Run app row (internal, not self-serve, not sold).
 --   * core.properties.tract_geoid: the 2020 Census tract (11-digit GEOID), stamped by the
---     server from the Census geocoder as a 'census' fact. People cannot set it.
+--     server from the Census geocoder as a public_record fact with provider 'census'. People
+--     cannot set it.
 
 BEGIN;
 
@@ -261,32 +262,38 @@ ALTER TABLE core.properties
   ADD COLUMN tract_geoid text CHECK (tract_geoid IS NULL OR tract_geoid ~ '^[0-9]{11}$');
 CREATE INDEX properties_tract_idx ON core.properties (tract_geoid) WHERE tract_geoid IS NOT NULL;
 
+-- tract_geoid joins the fact fields (the list from 20261130130000 plus tract_geoid) and the
+-- fields that are columns on core.properties.
 ALTER TABLE core.property_facts DROP CONSTRAINT property_facts_field_check;
-ALTER TABLE core.property_facts ADD CONSTRAINT property_facts_field_check
-  CHECK (field IN ('beds', 'baths', 'sqft', 'year_built', 'lot_sqft', 'property_type', 'county', 'apn',
-                   'latitude', 'longitude', 'tract_geoid'));
-ALTER TABLE core.property_facts DROP CONSTRAINT property_facts_source_check;
-ALTER TABLE core.property_facts ADD CONSTRAINT property_facts_source_check
-  CHECK (source IN ('user', 'county', 'realie', 'import', 'ai', 'census'));
+ALTER TABLE core.property_facts ADD CONSTRAINT property_facts_field_check CHECK (field IN (
+  'beds', 'baths', 'sqft', 'year_built', 'lot_sqft', 'property_type', 'county', 'apn', 'latitude', 'longitude',
+  'stories', 'roof_type', 'foundation_type', 'exterior_type', 'architecture_style', 'heating', 'cooling',
+  'subdivision', 'zoning', 'legal_description', 'owner_occupied', 'tract_geoid'));
 
-CREATE OR REPLACE FUNCTION core.fact_source_rank(p_source text)
-RETURNS integer
+CREATE OR REPLACE FUNCTION core.property_fact_column_type(p_field text)
+RETURNS text
 LANGUAGE sql
 IMMUTABLE
 SET search_path = core, public
 AS $$
-  SELECT CASE p_source WHEN 'user' THEN 5 WHEN 'county' THEN 4 WHEN 'census' THEN 4 WHEN 'realie' THEN 3
-                       WHEN 'import' THEN 2 WHEN 'ai' THEN 1 ELSE 0 END;
+  SELECT CASE p_field
+    WHEN 'beds' THEN 'numeric' WHEN 'baths' THEN 'numeric' WHEN 'stories' THEN 'numeric'
+    WHEN 'sqft' THEN 'integer' WHEN 'year_built' THEN 'integer' WHEN 'lot_sqft' THEN 'integer'
+    WHEN 'latitude' THEN 'double precision' WHEN 'longitude' THEN 'double precision'
+    WHEN 'property_type' THEN 'text' WHEN 'county' THEN 'text' WHEN 'apn' THEN 'text'
+    WHEN 'tract_geoid' THEN 'text'
+    ELSE NULL END;
 $$;
 
--- The tract comes only from the census geocoder, run by the server.
+-- The tract comes only from the census geocoder, run by the server: source public_record,
+-- provider census.
 CREATE FUNCTION core.tract_from_census_only()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = core, public
 AS $$
 BEGIN
-  IF NEW.field = 'tract_geoid' AND NEW.source <> 'census' THEN
+  IF NEW.field = 'tract_geoid' AND (NEW.source <> 'public_record' OR NEW.provider IS DISTINCT FROM 'census') THEN
     RAISE EXCEPTION 'The tract is set only from the census geocoder' USING ERRCODE = '42501';
   END IF;
   RETURN NEW;

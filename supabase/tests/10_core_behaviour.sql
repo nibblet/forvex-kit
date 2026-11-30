@@ -169,3 +169,122 @@ SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'gpt-realtime-
   'realtime audio tokens are priced on their own row, cached input at the cached rate');
 SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'tts-1', now(), 0, 0, 0, 0, 2000)) = 0.03,
   'tts-1 is priced by characters');
+
+-- 10. Public-record facts (20261130130000_core_public_record_facts.sql).
+RESET ROLE;
+CREATE OR REPLACE FUNCTION pg_temp.refused(p_sql text, p_what text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  BEGIN
+    EXECUTE p_sql;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'ok  %', p_what;
+    RETURN;
+  END;
+  RAISE EXCEPTION 'FAILED: % (it was allowed)', p_what;
+END $$;
+GRANT EXECUTE ON FUNCTION pg_temp.refused(text, text) TO PUBLIC;
+SELECT set_config('t.prop', :'prop', false);
+
+-- Sources are kinds ranked user > county > public_record > import > ai; the vendor is the provider.
+SELECT pg_temp.check(core.fact_source_rank('user') > core.fact_source_rank('county')
+  AND core.fact_source_rank('county') > core.fact_source_rank('public_record')
+  AND core.fact_source_rank('public_record') > core.fact_source_rank('import')
+  AND core.fact_source_rank('import') > core.fact_source_rank('ai'), 'sources rank user > county > public_record > import > ai');
+SELECT pg_temp.check(core.fact_source_rank('realie') = 0, 'a vendor name is no longer a source');
+SELECT pg_temp.refused($$INSERT INTO core.property_facts (property_id, field, value, source) VALUES (current_setting('t.prop')::uuid, 'sqft', '1', 'realie')$$,
+  'a vendor-named source is refused');
+SELECT pg_temp.refused($$INSERT INTO core.property_facts (property_id, field, value, source) VALUES (current_setting('t.prop')::uuid, 'sqft', '1', 'public_record')$$,
+  'a public-record fact must name its provider');
+
+SELECT pg_temp.as_server();
+SELECT core.set_property_fact(:'prop', 'year_built', '1961', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'year_built', '1958', 'ai', 'build');
+SELECT pg_temp.check((SELECT year_built FROM core.properties WHERE id = :'prop') = 1961, 'a public record beats a newer AI guess');
+SELECT core.set_property_fact(:'prop', 'year_built', '1962', 'county', 'deal');
+SELECT pg_temp.check((SELECT year_built FROM core.properties WHERE id = :'prop') = 1962, 'a county record beats a public record');
+SELECT core.set_property_fact(:'prop', 'sqft', '1500', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT pg_temp.check((SELECT sqft FROM core.properties WHERE id = :'prop') = 1420, 'a person''s own fact still beats a public record');
+SELECT core.set_property_fact(:'prop', 'year_built', '1961', 'public_record', 'build', NULL, now(), 'rentcast') AS again \gset
+SELECT pg_temp.check(NOT (:'again'::jsonb ->> 'recorded')::boolean
+  AND (SELECT count(*) FROM core.property_facts WHERE property_id = :'prop' AND field = 'year_built' AND provider = 'rentcast') = 1,
+  'the same public-record value is not stored twice');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+DO $$ BEGIN
+  PERFORM core.set_property_fact(current_setting('t.prop')::uuid, 'sqft', '1', 'public_record', 'build', NULL, now(), 'rentcast');
+  RAISE EXCEPTION 'FAILED: a person recorded a public-record fact';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  only the server records public-record facts'; END $$;
+
+-- New fields: stories is a column; the rest are facts only, read through the current-facts view.
+SELECT pg_temp.as_server();
+SELECT core.set_property_fact(:'prop', 'stories', '1.5', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT pg_temp.check((SELECT stories FROM core.properties WHERE id = :'prop') = 1.5, 'stories lands on core.properties');
+SELECT core.set_property_fact(:'prop', 'roof_type', '"Asphalt Shingle"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'foundation_type', '"Crawl"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'exterior_type', '"Brick"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'architecture_style', '"Ranch"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'heating', '{"has": true, "type": "Forced Air"}', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'cooling', '{"has": true, "type": "Central"}', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'subdivision', '"Highlands"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'zoning', '"R5"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'legal_description', '"LOT 12 BLK 3"', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT core.set_property_fact(:'prop', 'owner_occupied', 'false', 'public_record', 'build', NULL, now(), 'rentcast');
+SELECT pg_temp.refused($$SELECT core.set_property_fact(current_setting('t.prop')::uuid, 'heating', '"Forced Air"', 'public_record', 'build', NULL, now(), 'rentcast')$$,
+  'heating must be {has, type}');
+SELECT pg_temp.refused($$SELECT core.set_property_fact(current_setting('t.prop')::uuid, 'owner_name', '"Jane Doe"', 'public_record', 'build', NULL, now(), 'rentcast')$$,
+  'owner names are never stored as facts');
+SELECT pg_temp.refused($$SELECT core.set_property_fact(current_setting('t.prop')::uuid, 'owner_mailing_address', '"1 Main"', 'public_record', 'build', NULL, now(), 'rentcast')$$,
+  'owner mailing addresses are never stored as facts');
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema IN ('core', 'ref')
+  AND table_name <> 'public_record_cache' AND (column_name ILIKE '%owner_name%' OR column_name ILIKE '%mailing%')),
+  'no core or ref table outside the cache has an owner name or mailing address column');
+
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT pg_temp.check((SELECT value ->> 'type' FROM core.property_current_facts WHERE property_id = :'prop' AND field = 'heating') = 'Forced Air',
+  'a member reads the current heating fact');
+SELECT pg_temp.check((SELECT source || '/' || provider FROM core.property_current_facts WHERE property_id = :'prop' AND field = 'roof_type') = 'public_record/rentcast',
+  'the current fact says where it came from');
+SELECT pg_temp.check((SELECT value::text FROM core.property_current_facts WHERE property_id = :'prop' AND field = 'year_built') = '1962',
+  'the view gives the winning value');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+SELECT pg_temp.check((SELECT count(*) FROM core.property_current_facts WHERE property_id = :'prop') = 0, 'outsiders see no current facts');
+
+-- Sales and taxes: global, server-written, keyed by parcel, address hash as fallback.
+RESET ROLE;
+UPDATE core.properties SET apn = '0123-45', county = 'Jefferson' WHERE id = :'prop';
+SELECT pg_temp.as_server();
+SELECT core.public_record_save_history('0123-45', 'jefferson', 'h-prop', 'rentcast',
+  '[{"date": "2019-05-01", "price": 150000}, {"date": "2024-11-18", "price": 240000}]',
+  '[{"year": 2024, "assessed_value": 200000, "land_value": 40000, "improvement_value": 160000, "tax_amount": 2100}]') AS hist \gset
+SELECT pg_temp.check((:'hist'::jsonb ->> 'parcel_key') = '0123-45|JEFFERSON' AND (:'hist'::jsonb ->> 'sales')::int = 2,
+  'history is keyed by parcel number and county');
+SELECT core.public_record_save_history('0123-45', 'Jefferson', 'h-prop', 'rentcast', '[{"date": "2024-11-18", "price": 240000}]', '[]');
+SELECT pg_temp.check((SELECT count(*) FROM ref.property_sales) = 2, 're-reading a record adds no duplicate sale');
+SELECT core.public_record_save_history(NULL, NULL, 'h-other', 'rentcast', '[{"date": "2020-01-02", "price": 99000}]', '[]') AS hist2 \gset
+SELECT pg_temp.check((:'hist2'::jsonb ->> 'parcel_key') = 'hash:h-other', 'without a parcel the address hash is the key');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT core.property_history(:'prop') AS ph \gset
+SELECT pg_temp.check(jsonb_array_length(:'ph'::jsonb -> 'sales') = 2 AND (:'ph'::jsonb -> 'sales' -> 0 ->> 'date') = '2024-11-18'
+  AND (:'ph'::jsonb -> 'taxes' -> 0 ->> 'tax_amount')::numeric = 2100, 'a member reads the house''s sales and taxes, newest first');
+SELECT pg_temp.refused($$SELECT core.public_record_save_history('1', 'X', NULL, 'rentcast', '[]', '[]')$$, 'only the server records sales and taxes');
+SELECT pg_temp.refused($$SELECT * FROM ref.property_sales$$, 'people cannot read the sales table directly');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000c');
+SELECT pg_temp.refused($$SELECT core.property_history(current_setting('t.prop')::uuid)$$, 'outsiders cannot read a house''s history');
+
+-- Cache and the central lookup count: server only; RentCast answers kept 12 months.
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000a');
+SELECT pg_temp.refused($$SELECT core.public_record_get('rentcast', 'k')$$, 'people cannot read the public-record cache');
+SELECT pg_temp.refused($$SELECT core.public_record_reserve('rentcast', 45)$$, 'people cannot take a lookup');
+SELECT pg_temp.as_server();
+SELECT core.public_record_save('rentcast', 'k1', '{"record": {}}', 'h1');
+SELECT core.public_record_save('realie', 'k1', '{}', 'h1');
+SELECT pg_temp.check((SELECT expires_at = fetched_at + interval '12 months' FROM ref.public_record_cache WHERE provider = 'rentcast' AND lookup_key = 'k1'),
+  'a RentCast answer is kept for 12 months');
+SELECT pg_temp.check((SELECT expires_at = fetched_at + interval '180 days' FROM ref.public_record_cache WHERE provider = 'realie' AND lookup_key = 'k1'),
+  'other providers keep 180 days');
+SELECT pg_temp.check((core.public_record_get('rentcast', 'k1') ->> 'address_hash') = 'h1', 'the server reads a cached answer');
+SELECT pg_temp.check(core.public_record_reserve('rentcast', 2) AND core.public_record_reserve('rentcast', 2)
+  AND NOT core.public_record_reserve('rentcast', 2), 'the monthly count stops at the limit');
+SELECT core.public_record_release('rentcast');
+SELECT pg_temp.check(core.public_record_usage('rentcast') = 1, 'an unbilled lookup is given back');
+SELECT pg_temp.check(core.public_record_usage('realie') = 0, 'each provider is counted on its own');
+RESET ROLE;

@@ -120,10 +120,14 @@ DO $$ BEGIN
   RAISE EXCEPTION 'FAILED: a person set the tract';
 EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  people cannot set the tract'; END $$;
 SELECT pg_temp.as_server();
-SELECT core.set_property_fact(:'prop', 'tract_geoid', '"21111004900"', 'census', 'run');
+SELECT core.set_property_fact(:'prop', 'tract_geoid', '"21111004900"', 'public_record', 'run', NULL, now(), 'census');
 SELECT pg_temp.check((SELECT tract_geoid FROM core.properties WHERE id = :'prop') = '21111004900', 'the server stamps the tract');
 DO $$ BEGIN
-  PERFORM core.set_property_fact(current_setting('t.prop')::uuid, 'tract_geoid', '"4900"', 'census', 'run');
+  PERFORM core.set_property_fact(current_setting('t.prop')::uuid, 'tract_geoid', '"21111004800"', 'public_record', 'run', NULL, now(), 'rentcast');
+  RAISE EXCEPTION 'FAILED: a tract from another provider';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  only the census provider sets the tract'; END $$;
+DO $$ BEGIN
+  PERFORM core.set_property_fact(current_setting('t.prop')::uuid, 'tract_geoid', '"4900"', 'public_record', 'run', NULL, now(), 'census');
   RAISE EXCEPTION 'FAILED: a malformed tract was stored';
 EXCEPTION WHEN check_violation THEN RAISE NOTICE 'ok  a tract must be an 11-digit GEOID'; END $$;
 SELECT pg_temp.check((SELECT tract_geoid FROM core.properties WHERE id = :'prop') = '21111004900', 'the refused stamp changed nothing');
