@@ -2,7 +2,7 @@
 
 The Supabase project **forvex-apps** holds the public forVEX apps. Its `core` schema is small on
 purpose: identity, workspaces, entitlements and billing, property, events, files and account
-deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `deal`) or in `ref`.
+deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `deal`, and the private `run` schemas) or in `ref`.
 
 **The rules**
 
@@ -19,7 +19,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 
 | Area | Table | What it holds |
 |---|---|---|
-| Apps | `core.apps` | One row per app: bundle ids, trial, daily AI cap, deletion hooks |
+| Apps | `core.apps` | One row per app: bundle ids, trial, daily AI cap, deletion hooks, `internal` for private apps (Run) |
 | People | `core.users` | `id = auth.users.id`. Name, email, time zone, channels, default workspace, platform role |
 | | `core.app_accounts` | Which apps a person opened, last workspace per app, trial used |
 | Workspaces | `core.workspaces` | `personal` or `team`, owner, and the shared settings (market, location, time zone, logo, colour) |
@@ -33,7 +33,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | | `core.usage_counters` | Running totals, so a limit check is one read |
 | AI | `core.ai_calls` | One row per model call: feature, tokens, audio, `cost_usd` (400 days) |
 | | `ref.ai_prices` | Dated prices per provider and model |
-| House | `core.properties` | Address identity, location, current physical facts |
+| House | `core.properties` | Address identity, location (with the 2020 Census tract, `tract_geoid`), current physical facts |
 | | `core.property_facts` | Every fact with source and date |
 | | `ref.public_record_cache` | Public-record lookups, cached once for everyone |
 | Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id |
@@ -52,6 +52,7 @@ and `<app>.user_settings` (one row per person), with typed columns.
 |---|---|---|
 | `core.start_workspace(app, workspace_id?)` | person, after every sign-in | Creates the person, opens the app account, makes a personal workspace the first time, makes sure the workspace has the app, returns person, workspace, workspaces and plan |
 | `core.rpc_workspace_plan(workspace_id, app)` | member | The Plan row: tier, trial, billing status, renewal |
+| `core.has_app(workspace_id, app)` | member, server | True when the workspace holds an open entitlement for the app. An internal app counts only with an admin grant. False for outsiders |
 | `core.rpc_create_invite`, `rpc_accept_invite`, `rpc_set_member_role`, `rpc_remove_member` | owner, admin, invitee | Membership changes. A workspace always keeps an owner |
 | `core.resolve_property(workspace_id, address…, apn?, county?)` | member | The only way to create a property |
 | `core.set_property_fact(property_id, field, value, source)` | member (`user` source), server (others) | Records a fact and refreshes the current value |
@@ -61,8 +62,23 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.apply_app_store_subscription(…)` | server, after Apple's signature check | Records the subscription and sets the tier |
 | `core.record_ai_call(…)`, `core.ai_budget(workspace_id, app)` | server (the AI gateway) | Cost ledger and the daily cap |
 | `core.rpc_account_deletion_plan`, `core.rpc_delete_account` | person | Account deletion |
-| `core.admin_grant_entitlement`, `core.admin_delete_account` | platform admin | Audited admin actions |
+| `core.admin_grant_entitlement`, `core.admin_create_workspace`, `core.admin_delete_account` | platform admin | Audited admin actions |
 | `core.purge_old_logs()` | server, daily | Retention |
+
+## Internal apps
+
+forVEX Run is internal (`core.apps.internal`): people can't see its row, it has no App Store
+products, and only `core.admin_grant_entitlement` can give it to a workspace (a trigger refuses
+any other source). `core.start_workspace('run')` is refused, before it writes anything, to a
+person with no entitled workspace. Every policy on a private table checks both
+`core.has_role(workspace_id, …)` and `core.has_app(workspace_id, 'run')`.
+`supabase/tests/20_internal_apps.sql` proves a public-only user sees zero private rows.
+
+## The census tract
+
+`core.properties.tract_geoid` is the 2020 Census tract GEOID (11 digits). The server stamps it
+from the Census geocoder with `core.set_property_fact(…, 'tract_geoid', …, 'census')`; people
+can't set it. ZIP comes from the address. Neighborhoods are private and are not in core.
 
 ## Lessons from reecosystem
 

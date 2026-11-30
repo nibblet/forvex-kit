@@ -50,6 +50,15 @@ reecosystem and don't change.
 Only if the app pushes into reecosystem: follow [contracts/CONNECTOR.md](../contracts/CONNECTOR.md),
 behind `features.readvise_link` or the private build.
 
-## 5. forvex.json
+## 5. Internal apps (Run)
+
+- The app row is internal, not self-serve, with no products. Paul grants it with
+  `core.admin_grant_entitlement(workspace, '<app>', 'internal', 'internal', reason)`.
+- Every policy on a private table checks `core.has_role(workspace_id, …)` AND
+  `core.has_app(workspace_id, '<app>')`. Storage policies check the same two on `{workspace}/<app>/…`.
+- The public apps never name a private schema. The private repo's CI proves a public-only user
+  sees zero rows in every private table, as `supabase/tests/20_internal_apps.sql` does here.
+
+## 6. forvex.json
 
 Set `"supabase": "forvex-apps"` on the app's registry card.
