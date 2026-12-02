@@ -74,6 +74,7 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.record_usage(…, idempotency_key)` | server | Records a paid action, enforces the limit atomically |
 | `core.apply_app_store_subscription(…)` | server, after Apple's signature check | Records the subscription and sets the tier |
 | `core.record_ai_call(…)`, `core.ai_budget(workspace_id, app)` | server (the AI gateway) | Cost ledger and the daily cap |
+| `core.reserve_ai(workspace_id, user_id, app, feature, meter?, idempotency_key?, reserve_usd?)`, `core.settle_ai(reservation_id, ok)` | server (the AI gateway) | Reserve the meter and the daily cap atomically before a model call (calls in flight count), settle after: the meter is recorded only on success. A reservation left open stops counting after 10 minutes |
 | `core.rpc_account_deletion_plan`, `core.rpc_delete_account` | person | Account deletion |
 | `core.admin_grant_entitlement`, `core.admin_create_workspace`, `core.admin_delete_account` | platform admin | Audited admin actions |
 | `core.purge_old_logs()` | server, daily | Retention |
