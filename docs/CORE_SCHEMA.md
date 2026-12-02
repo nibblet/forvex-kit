@@ -33,13 +33,16 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | | `core.usage_counters` | Running totals, so a limit check is one read |
 | AI | `core.ai_calls` | One row per model call: feature, tokens, audio, `cost_usd` (400 days) |
 | | `ref.ai_prices` | Dated prices per provider and model |
-| House | `core.properties` | Address identity, location (with the 2020 Census tract, `tract_geoid`), current physical facts |
+| House | `core.properties` | Address identity, location (2020 Census tract `tract_geoid`, five-digit `zip5`), current physical facts. The one property spine for every app |
+| | `core.property_aliases` | An id (and address hash) merged away, and the house it now leads to |
+| | `core.property_merges` | One row per merge: both rows as they were and every moved row by primary key, so it can be undone (admins read it) |
+| | `ref.zip_tracts` | HUD USPS ZIP-tract crosswalk by quarterly vintage, server-loaded |
 | | `core.property_facts` | Every fact with source kind (`user` > `county` > `public_record` > `import` > `ai`), provider (`rentcast`, `realie`…) and date. Fields: the property columns plus stories, roof, foundation, exterior, architecture style, heating and cooling (`{has, type}`), subdivision, zoning, legal description, owner occupied |
 | | `core.property_current_facts` (view) | The winning value of every field, with source, provider and date |
 | | `ref.public_record_cache` | Public-record lookups, cached once for everyone (RentCast 12 months, others 180 days). The only place owner names and mailing addresses are kept |
 | | `ref.public_record_calls` | Lookups per provider per UTC month, shared by every app |
 | | `ref.property_sales`, `ref.property_taxes` | Sale history and tax years, global, keyed by parcel (APN and county), address hash as fallback |
-| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id |
+| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id, with the person (`actor_user_id`), the agent that acted for them (`actor_agent`) and the subject's revision. Payload under 8 KB |
 | Files | `core.files` | Storage objects, path `{workspace}/{app}/…` |
 | Connector | `core.connector_links` | A workspace's optional link to reecosystem (encrypted token) |
 | | `core.connector_refs` | What was pushed where |
@@ -57,11 +60,16 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.rpc_workspace_plan(workspace_id, app)` | member | The Plan row: tier, trial, billing status, renewal |
 | `core.has_app(workspace_id, app)` | member, server | True when the workspace holds an open entitlement for the app. An internal app counts only with an admin grant. False for outsiders |
 | `core.rpc_create_invite`, `rpc_accept_invite`, `rpc_set_member_role`, `rpc_remove_member` | owner, admin, invitee | Membership changes. A workspace always keeps an owner |
-| `core.resolve_property(workspace_id, address…, apn?, county?)` | member | The only way to create a property |
+| `core.resolve_property(workspace_id, address…, apn?, county?)` | member | The only way to create a property. Returns `matched_by`: `address`, `alias` (an address merged away), `parcel` or `created` |
+| `core.merge_properties(keep, drop, reason)` | admin, server | Repoints every foreign key to `core.properties` (any schema, found from the catalog), logs the dropped row, leaves an alias, deletes `drop`. A one-per-house conflict in an app table stops it with the table named |
+| `core.unmerge_properties(merge_id, reason)` | admin, server | Undoes a merge: the dropped house returns with its id, every moved row (logged by primary key) goes back, the kept house gets its own columns back |
+| `core.current_property_id(id)` | viewer, server | The house an id leads to today, following a merge |
+| `core.rehash_properties()` | server | Recomputes every address hash under the current rule, merges new twins, re-keys the public-record cache and history. Run once by migration 20261202000100; safe to run again |
+| `core.zip_tracts(zip)`, `core.tract_zips(tract)` | anyone signed in | The crosswalk, newest vintage |
 | `core.set_property_fact(property_id, field, value, source, app?, source_ref?, observed_at?, provider?)` | member (`user` source), server (others) | Records a fact (skips a repeat of the newest value from the same source and provider) and refreshes the column, when the field is one |
 | `core.property_history(property_id)` | viewer | The house's sales and tax years, newest first |
 | `core.public_record_get`, `_save`, `_reserve`, `_release`, `_usage`, `_save_history` | server | The public-record cache, the central monthly lookup count, and sales and taxes (`ref` isn't served by the API) |
-| `core.emit_event(workspace_id, app, kind, …)` | member, server | Appends to the ledger |
+| `core.emit_event(workspace_id, app, kind, subject_type?, subject_id?, property_id?, payload?, subject_revision?, actor_agent?)` | member, server | Appends to the ledger. Call it in SQL in the same transaction as the write. The token's `forvex_agent` claim wins over `actor_agent` |
 | `core.check_limit(workspace_id, user_id, app, meter)` | member (for themselves), server | Allowed, used, remaining, resets_at |
 | `core.record_usage(…, idempotency_key)` | server | Records a paid action, enforces the limit atomically |
 | `core.apply_app_store_subscription(…)` | server, after Apple's signature check | Records the subscription and sets the tier |
@@ -79,10 +87,33 @@ person with no entitled workspace. Every policy on a private table checks both
 `core.has_role(workspace_id, …)` and `core.has_app(workspace_id, 'run')`.
 `supabase/tests/20_internal_apps.sql` proves a public-only user sees zero private rows.
 
-## The census tract
+## The address rule
+
+One rule for the ecosystem, the same as reecosystem's `core.canonical_address_hash`:
+`core.normalize_address` drops periods and `#`, then applies `core.normalize_address_canonical`
+(reecosystem's function, copied as is: commas and USA out, a city/state/ZIP already in the street
+line dropped, USPS suffixes folded: STREET to ST, DRIVE to DR, …; directionals kept).
+`core.address_hash` is the sha256 hex of the result. For any address without a period or `#`,
+forvex-apps and reecosystem give the same hash. A ZIP+4 is different text from its five-digit
+ZIP, as in reecosystem.
+
+## Merging two houses
+
+`core.merge_properties` is the only way two property rows become one. It finds every foreign
+key that points at `core.properties` in any schema, so a new app table is covered without a core
+change. App foreign keys to `core.properties` say `ON DELETE RESTRICT` or `NO ACTION`, never
+`CASCADE`: then a house can't disappear with app rows still on it, and deleting a workspace still
+cascades (both tested in `30_shared_foundation.sql`). An app table that allows one row per house
+must be resolved by the app before a merge; the merge stops and names it. The old id and the old
+address keep leading to the kept house (`core.current_property_id`, and `resolve_property`'s alias
+match). See `contracts/SHARED_FOUNDATION.md` for what each app holds by id.
+
+## The census tract and ZIP
 
 `core.properties.tract_geoid` is the 2020 Census tract GEOID (11 digits). The server stamps it
-from the Census geocoder as a `public_record` fact with provider `census`; people can't set it. ZIP comes from the address. Neighborhoods are private and are not in core.
+from the Census geocoder as a `public_record` fact with provider `census`; people can't set it.
+`zip5` is the five-digit ZIP from the address. Tract and ZIP are equal market keys; HUD's USPS
+crosswalk in `ref.zip_tracts` joins them. Neighborhoods are private and are not in core.
 
 ## Lessons from reecosystem
 
@@ -104,8 +135,6 @@ From a read of reecosystem's live core schema on 2026-11-29 (132 tables, definit
 
 ## Still open
 
-- `core.address_hash` is md5 of the normalized address. Confirm it matches reecosystem's
-  `core.properties.address_hash` before the cutover copy, or change it here first.
 - The shared Keychain group needs every forVEX app under one Apple team id. Scan's bundle
   prefix is `com.forvex` and the others are `app.forvex`; that is fine for a Keychain group,
   but check the team id is the same.

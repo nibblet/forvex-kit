@@ -8,6 +8,7 @@ Shared code for the public forVEX apps on the **forvex-apps** Supabase project.
 | `supabase/migrations` | **The forvex-apps core schema.** The only place core changes ([docs/CORE_SCHEMA.md](docs/CORE_SCHEMA.md)) |
 | `supabase/tests`, `scripts/test-migrations.sh` | Applies the migrations to a throwaway Postgres and runs the behaviour checks |
 | `contracts/CONNECTOR.md` | Connector contract v1: the one-way link into reecosystem |
+| `contracts/SHARED_FOUNDATION.md` | What Run, Deal and Build share: owners, stable ids, links by id and revision, the one record in three layers, events, safe merges |
 | `schemas/forvex.schema.json` | The forvex.json registry card schema |
 | `docs/ADOPTING.md` | What an app does to move onto forvex-apps |
 
