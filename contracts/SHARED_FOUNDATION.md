@@ -72,8 +72,11 @@ subject_revision, actor_agent)`:
 - Payload is small (under 8 KB): ids, a revision, a few numbers. Never a document, never a
   seller's name, phone or email.
 - The actor is the signed-in person (`actor_user_id`). When an agent acts for them, its named
-  connection goes in `actor_agent` (`vex.coo`); the token's `forvex_agent` claim wins over the
-  argument.
+  connection goes in `actor_agent` (`vex.coo`); the token's agent wins over the argument.
+- **The token's agent** is `core.current_agent()`: the `forvex_agent` claim if the token has one;
+  else, for a Supabase OAuth token (an MCP connector), the name the person gave that OAuth client
+  in `core.agent_connections` (their own rows only, named from a signed-in session, never by an
+  agent), else `mcp.client`. A session from signing in has no agent.
 - `subject_revision` is the revision the event is about, so Run's ledger can show "estimate v3
   saved" without reading Build's tables.
 - **An event error rolls back the write.** Because the event is in the same transaction, a
