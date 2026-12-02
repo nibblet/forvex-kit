@@ -92,13 +92,15 @@ public struct CorePalette: Sendable {
     public let warningInk: Color
     public let danger: Color
     public let dangerInk: Color
+    /// Which scheme this palette is for, so a pipeline hue (`CoreHue`) picks its step.
+    public let scheme: ColorScheme
 
     public init(
         canvas: Color, surface: Color, surface2: Color, border: Color, borderStrong: Color,
         text: Color, textSecondary: Color, textTertiary: Color, ground: Color,
         accent: Color, accentInk: Color, accentSoft: Color, onAccent: Color,
         positive: Color, positiveInk: Color, warning: Color, warningInk: Color,
-        danger: Color, dangerInk: Color
+        danger: Color, dangerInk: Color, scheme: ColorScheme = .dark
     ) {
         self.canvas = canvas
         self.surface = surface
@@ -119,6 +121,7 @@ public struct CorePalette: Sendable {
         self.warningInk = warningInk
         self.danger = danger
         self.dangerInk = dangerInk
+        self.scheme = scheme
     }
 
     public static let dark = CorePalette(
@@ -162,7 +165,8 @@ public struct CorePalette: Sendable {
         warning: CoreColor.warning,
         warningInk: CoreColor.warningInkLight,
         danger: CoreColor.dangerLight,
-        dangerInk: CoreColor.dangerInkLight
+        dangerInk: CoreColor.dangerInkLight,
+        scheme: .light
     )
 
     public static func resolve(_ scheme: ColorScheme) -> CorePalette {
