@@ -48,6 +48,11 @@ Deal analysis the revision pins the numbers; for a Build estimate it only marks 
 exception is the reecosystem bridge: until Deal is on forvex-apps, Run keeps a small summary
 (analysis id, ARV, offer, rehab, verdict) beside the link. It is dropped when Deal arrives.
 
+Deal's revision `summary` holds only `arv`, `offer`, `rehab` and `verdict`, and is what Run shows
+without reading `results`. `rehab` is either an amount (`35000`) or
+`{ "level": "light" | "medium" | "heavy", "amount": 35000 }`. Write the second form whenever a
+level was picked, so Run can show the level beside the amount.
+
 ## 4. One record in three layers (Run)
 
 Every entry is a **lead**. A lead whose address resolves to a real `core.properties` row is a
@@ -95,7 +100,22 @@ Event kinds in use or agreed:
 |---|---|
 | Build | `build.estimate.saved` (every save and reprice, so expect many), `build.estimate.finalized`, `build.estimate.status_changed`, `build.project.status_changed` |
 | Run | `run.record.created`, `.staged`, `.resolved`, `.merged`, `.unmerged`; `run.activity.logged`; `run.link.added` |
-| Deal | `deal.analysis.saved` (proposed) |
+| Deal | `deal.deal.created`, `.staged`, `.exit_set`; `deal.analysis.saved`, `.discarded`; `deal.buy_box.saved` |
+
+### Stage sync between Run and Deal
+
+In a workspace with Run, a deal's stage syncs both ways through these events, on Run's stage keys.
+Neither app reads the other's pipeline tables; they match on the house (`property_id`).
+
+- **Run takes `deal.deal.staged`** (`{from, to}`) and moves the open record on the house, unless
+  Run itself moved that record at or after the Deal event (**Run wins a tie**). With no open
+  record, an open Deal stage starts one (source `deal`). `deal.deal.created` starts one the same
+  way but never moves an existing record. `deal.analysis.saved` links that revision to the record.
+- **Deal takes `run.record.staged`** (`{from, to, reason}`) and moves its deal on the house.
+- **No echo.** A move one app makes because of the other's event says so in its own event:
+  Run's carries `"via": "deal", "deal_event_id": <id>`; Deal's should carry `"via": "run",
+  "run_event_id": <id>`. Each app skips events marked as coming from itself. Run also skips a
+  Deal move to the stage it already has.
 
 ## 6. Merging houses, and how to declare a foreign key
 
