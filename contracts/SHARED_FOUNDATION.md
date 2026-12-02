@@ -91,6 +91,12 @@ subject_revision, actor_agent)`:
   person's own token, so `actor_user_id` is them. A call with the service role records no
   person: use it only for jobs that really have none (nightly checks, intake webhooks), and say
   so in the payload (`"via": "job"`).
+- **Origin.** Each event records how it was written (`core.events.origin`, since
+  20261209000100): `trigger` (an app's own trigger, on a write the person was allowed to make),
+  `service` (the service role) or `request` (a direct call). Any member can call
+  `core.emit_event` under any app's name, so a `request` event is a claim, not a fact. **An app
+  that changes its own data because of another app's event reads only `trigger` and `service`
+  events.** Deal's stage sync on `run.record.staged` is the first such reader.
 - A merge of two houses repoints `property_id` on past events too: the ledger follows the house,
   not the address it was first saved under.
 

@@ -42,7 +42,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | | `ref.public_record_cache` | Public-record lookups, cached once for everyone (RentCast 12 months, others 180 days). The only place owner names and mailing addresses are kept |
 | | `ref.public_record_calls` | Lookups per provider per UTC month, shared by every app |
 | | `ref.property_sales`, `ref.property_taxes` | Sale history and tax years, global, keyed by parcel (APN and county), address hash as fallback |
-| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id, with the person (`actor_user_id`), the agent that acted for them (`actor_agent`) and the subject's revision. Payload under 8 KB |
+| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id, with the person (`actor_user_id`), the agent that acted for them (`actor_agent`) the subject's revision and its `origin` (trigger, service or request: act on another app's event only when it is trigger or service). Payload under 8 KB |
 | Files | `core.files` | Storage objects, path `{workspace}/{app}/…` |
 | Connector | `core.connector_links` | A workspace's optional link to reecosystem (encrypted token) |
 | | `core.connector_refs` | What was pushed where |
