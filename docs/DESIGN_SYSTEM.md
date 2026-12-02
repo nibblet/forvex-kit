@@ -18,13 +18,13 @@ Other standards build on this one and don't repeat it: [`SETTINGS_STANDARD.md`](
 ## Using it in an app
 
 - Add the package: `https://github.com/nibblet/forvex-kit`, **Exact version** (for example
-  `0.2.1`). In XcodeGen `project.yml`:
+  `0.3.0`). In XcodeGen `project.yml`:
 
   ```yaml
   packages:
     ForvexCore:
       url: https://github.com/nibblet/forvex-kit
-      exactVersion: 0.2.1
+      exactVersion: 0.3.0
   ```
 
   then `dependencies: [{ package: ForvexCore }]` on the app target, and `import ForvexCore`.
@@ -84,6 +84,30 @@ Fixed values: `CoreColor.markSlate` `#3A3D48` (the mark's slate diamonds), `Core
 - A see-through surface over something other than the canvas (a sheet, an overlay) draws the
   canvas under it first, so the panel stays solid (`CoreWorkingOverlay` shows how).
 
+### Pipeline colours (0.3.0)
+
+One hue per deal stage and one per exit strategy, the same in every app (Paul, 2026-12-02).
+They label; they are not chart colours, and never carry meaning alone. `palette.ink(hue)` gives
+the colour for text and marks, `palette.tint(hue)` the fill behind it. `CoreTag` draws a stage
+(the word on a tinted capsule) and `CoreStripe` a strategy's bar at a row's edge.
+
+| Stage (`CoreStageHue.of`) | Hue | Strategy (`CoreStrategyHue.of`) | Hue |
+|---|---|---|---|
+| Lead | slate | Retail flip (`retail_flip`, `flip`) | blue |
+| Attempting, Contacted, Appointment, Underwritten | sky | Assignment (`assignment`, `wholesale`) | purple |
+| Offer | teal | Wholetail | amber |
+| Contract | amber | Rental | teal |
+| Closed (Owned) | cyan | BRRRR | green |
+| Rehab | indigo | Seller financing | pink |
+| Listed | violet | Not picked | slate |
+| Pending | pink | | |
+| Sold, Assigned, Rented | green | | |
+| Lost, Dead, Do not call, Historical | grey | | |
+
+Each hue has a dark step (300 to 400) and a light step (700 to 800); both read at 4.5:1 or more
+on their own tint over every surface (tested). No red: an ended deal is grey, because red is for
+errors and destructive actions.
+
 ### Space, radius, touch
 
 - `CoreSpace`: 4, 8, 12, 16, 20, 24, 32, 40, 48 (`s1` to `s12`).
@@ -117,7 +141,7 @@ Screens sit on the canvas with the **blueprint grid** (`.coreScreen()`, or `.cor
 for a `List` or `Form`): neutral for browsing, `.active` (orange) for capture and live work,
 `.review` (wider) for long reading. The grid draws in dark mode only.
 
-## Components (ForvexCore 0.2.1)
+## Components (ForvexCore 0.3.0)
 
 | Role | Component | Notes |
 |---|---|---|
@@ -126,6 +150,7 @@ for a `List` or `Form`): neutral for browsing, `.active` (orange) for capture an
 | Theme | `.coreThemed()`, `corePalette` | |
 | Button | `CoreButton` (primary, secondary, quiet, destructive), `CoreButtonStyle`, `CoreIconButton`, `CorePressableStyle` | Disabled keeps a readable label |
 | Badge | `CoreBadge` | Dot plus word |
+| Stage and strategy | `CoreTag`, `CoreStripe`, `CoreHue`, `CoreStageHue`, `CoreStrategyHue` | The word always shows; colour only helps find it |
 | Inline message | `CoreInlineMessage` (error, warning, success, info; plain or banner) | Icon and words, announced to VoiceOver |
 | Notice card | `CoreAlert` | Titled, coloured edge, optional action and close |
 | Empty state | `CoreEmptyState` | What's missing, why, the action that fills it |
@@ -171,6 +196,7 @@ Rules every app follows, whether or not a component exists for them yet.
 
 | Version | Date | Change |
 |---|---|---|
+| 0.3.0 | 2026-12-02 | Pipeline colours: a hue per stage and per exit strategy (`CoreHue`, `CoreStageHue`, `CoreStrategyHue`), `palette.ink(_:)` and `palette.tint(_:)`, `CoreTag` and `CoreStripe`. `CorePalette` gains `scheme` (an init parameter that defaults to dark, so existing palettes build unchanged). First used by Deal's list and deal screen. |
 | 0.2.1 | 2026-11-29 | `CoreButtonStyle` (`CoreButton`'s look for `ShareLink`, `Menu` labels and custom buttons). `.coreConfirm` presents over the whole window on iOS (a clear full-screen cover, fading in), so it covers the tab and navigation bars and works from inside a `List` section. The confirm action runs after the dialog has closed. |
 | 0.2.0 | 2026-11-29 | Form fields (input with help text, select, segment control), list rows, key-value, collapsible section, dividers, skeletons and a loading/error/empty container, dialog and the confirmation modifier, a custom tab bar, and the data table. Moved from Train, with Dynamic Type, SF Symbols in place of Lucide, a hairline on list rows like cards, and `CorePressableStyle` in place of Train's lift. Form and confirmation patterns written down. |
 | 0.1.0 | 2026-11-29 | First package. Tokens with Train's dark look (darker canvas, see-through cards, danger `#F87171`), Dynamic Type scale and motion from Scan, flat cards, blueprint, brand, buttons, messages, empty and working states, Settings parts. |
