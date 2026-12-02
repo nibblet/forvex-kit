@@ -42,7 +42,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | | `ref.public_record_cache` | Public-record lookups, cached once for everyone (RentCast 12 months, others 180 days). The only place owner names and mailing addresses are kept |
 | | `ref.public_record_calls` | Lookups per provider per UTC month, shared by every app |
 | | `ref.property_sales`, `ref.property_taxes` | Sale history and tax years, global, keyed by parcel (APN and county), address hash as fallback |
-| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id, with the person (`actor_user_id`), the agent that acted for them (`actor_agent`) and the subject's revision. Payload under 8 KB |
+| Ledger | `core.events` | `<app>.<noun>.<verb>` events, joined by id, with the person (`actor_user_id`), the agent that acted for them (`actor_agent`) the subject's revision and its `origin` (trigger, service or request: act on another app's event only when it is trigger or service). Payload under 8 KB |
 | Files | `core.files` | Storage objects, path `{workspace}/{app}/…` |
 | Connector | `core.connector_links` | A workspace's optional link to reecosystem (encrypted token) |
 | | `core.connector_refs` | What was pushed where |
@@ -74,6 +74,7 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.record_usage(…, idempotency_key)` | server | Records a paid action, enforces the limit atomically |
 | `core.apply_app_store_subscription(…)` | server, after Apple's signature check | Records the subscription and sets the tier |
 | `core.record_ai_call(…)`, `core.ai_budget(workspace_id, app)` | server (the AI gateway) | Cost ledger and the daily cap |
+| `core.reserve_ai(workspace_id, user_id, app, feature, meter?, idempotency_key?, reserve_usd?)`, `core.settle_ai(reservation_id, ok)` | server (the AI gateway) | Reserve the meter and the daily cap atomically before a model call (calls in flight count), settle after: the meter is recorded only on success. A reservation left open stops counting after 10 minutes |
 | `core.rpc_account_deletion_plan`, `core.rpc_delete_account` | person | Account deletion |
 | `core.admin_grant_entitlement`, `core.admin_create_workspace`, `core.admin_delete_account` | platform admin | Audited admin actions |
 | `core.purge_old_logs()` | server, daily | Retention |
