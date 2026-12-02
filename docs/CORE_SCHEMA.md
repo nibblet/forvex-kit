@@ -35,7 +35,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | | `ref.ai_prices` | Dated prices per provider and model |
 | House | `core.properties` | Address identity, location (2020 Census tract `tract_geoid`, five-digit `zip5`), current physical facts. The one property spine for every app |
 | | `core.property_aliases` | An id (and address hash) merged away, and the house it now leads to |
-| | `core.property_merges` | One row per merge: the dropped row as it was and what moved (admins read it) |
+| | `core.property_merges` | One row per merge: both rows as they were and every moved row by primary key, so it can be undone (admins read it) |
 | | `ref.zip_tracts` | HUD USPS ZIP-tract crosswalk by quarterly vintage, server-loaded |
 | | `core.property_facts` | Every fact with source kind (`user` > `county` > `public_record` > `import` > `ai`), provider (`rentcast`, `realie`…) and date. Fields: the property columns plus stories, roof, foundation, exterior, architecture style, heating and cooling (`{has, type}`), subdivision, zoning, legal description, owner occupied |
 | | `core.property_current_facts` (view) | The winning value of every field, with source, provider and date |
@@ -62,6 +62,7 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | `core.rpc_create_invite`, `rpc_accept_invite`, `rpc_set_member_role`, `rpc_remove_member` | owner, admin, invitee | Membership changes. A workspace always keeps an owner |
 | `core.resolve_property(workspace_id, address…, apn?, county?)` | member | The only way to create a property. Returns `matched_by`: `address`, `alias` (an address merged away), `parcel` or `created` |
 | `core.merge_properties(keep, drop, reason)` | admin, server | Repoints every foreign key to `core.properties` (any schema, found from the catalog), logs the dropped row, leaves an alias, deletes `drop`. A one-per-house conflict in an app table stops it with the table named |
+| `core.unmerge_properties(merge_id, reason)` | admin, server | Undoes a merge: the dropped house returns with its id, every moved row (logged by primary key) goes back, the kept house gets its own columns back |
 | `core.current_property_id(id)` | viewer, server | The house an id leads to today, following a merge |
 | `core.rehash_properties()` | server | Recomputes every address hash under the current rule, merges new twins, re-keys the public-record cache and history. Run once by migration 20261202000100; safe to run again |
 | `core.zip_tracts(zip)`, `core.tract_zips(tract)` | anyone signed in | The crosswalk, newest vintage |

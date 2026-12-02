@@ -13,7 +13,8 @@
 --    points at core.properties (core.files, core.events, core.property_facts, build.projects,
 --    Run's records, Deal's analyses: found from the catalog, so a new app table is covered
 --    without changing core), keeps the dropped row in core.property_merges and leaves an alias,
---    so the old id and the old address still lead to the kept house.
+--    so the old id and the old address still lead to the kept house. Every moved row is logged
+--    by primary key, so core.unmerge_properties can undo a wrong merge.
 -- 4. Stable property ids: core.current_property_id(id) follows an alias to the kept house.
 -- 5. ZIP and tract: core.properties.zip5, and the HUD USPS ZIP-tract crosswalk in
 --    ref.zip_tracts, read through core.zip_tracts(zip) and core.tract_zips(tract).
@@ -134,17 +135,25 @@ CREATE INDEX property_aliases_property_idx ON core.property_aliases (property_id
 CREATE INDEX property_aliases_hash_idx ON core.property_aliases (workspace_id, old_address_hash)
   WHERE old_address_hash IS NOT NULL;
 
--- One row per merge: the dropped row as it was, and what was moved.
+-- One row per merge: both rows as they were, and every row that moved (by primary key), so a
+-- wrong merge can be undone with core.unmerge_properties.
+-- moved: [{ "table": "build.projects", "column": "property_id", "count": 2, "keys": [<pk>, ...] }]
+-- A key is the row's primary key as JSON (a bare value, or an object for a composite key). A
+-- table with no primary key gets a count only and can't be undone.
 CREATE TABLE core.property_merges (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   workspace_id uuid NOT NULL REFERENCES core.workspaces (id) ON DELETE CASCADE,
   kept_property_id uuid NOT NULL,
   dropped_property_id uuid NOT NULL,
+  kept_row jsonb NOT NULL,
   dropped_row jsonb NOT NULL,
-  moved jsonb NOT NULL DEFAULT '{}'::jsonb,
+  moved jsonb NOT NULL DEFAULT '[]'::jsonb,
   reason text NOT NULL,
   actor_user_id uuid REFERENCES auth.users (id) ON DELETE SET NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
+  created_at timestamptz NOT NULL DEFAULT now(),
+  undone_at timestamptz,
+  undone_by uuid REFERENCES auth.users (id) ON DELETE SET NULL,
+  undo_reason text
 );
 CREATE INDEX property_merges_workspace_idx ON core.property_merges (workspace_id, created_at DESC);
 
@@ -163,6 +172,22 @@ AS $$
     CASE WHEN core.is_service_role() AND EXISTS (SELECT 1 FROM core.properties WHERE id = p_property_id) THEN p_property_id END);
 $$;
 
+-- The JSON expression for a table's primary key (to_jsonb(id), or jsonb_build_object for a
+-- composite key), or NULL when the table has none.
+CREATE FUNCTION core.pk_json_expr(p_table regclass)
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path = core, public
+AS $$
+  SELECT CASE WHEN count(*) = 0 THEN NULL
+              WHEN count(*) = 1 THEN format('to_jsonb(%I)', min(a.attname))
+              ELSE 'jsonb_build_object(' || string_agg(format('%L, %I', a.attname, a.attname), ', ' ORDER BY a.attnum) || ')' END
+  FROM pg_index i
+  JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+  WHERE i.indrelid = p_table AND i.indisprimary;
+$$;
+
 -- Moves everything from p_drop to p_keep and deletes p_drop. No permission check: callers
 -- check. Every single-column foreign key to core.properties is repointed, whichever schema
 -- it lives in. A unique conflict in an app table stops the whole merge, with the table named.
@@ -177,7 +202,9 @@ DECLARE
   v_drop core.properties%ROWTYPE;
   v_fk record;
   v_n bigint;
-  v_moved jsonb := '{}'::jsonb;
+  v_moved jsonb := '[]'::jsonb;
+  v_pk text;
+  v_keys jsonb;
   v_field text;
   v_type text;
   v_best jsonb;
@@ -202,21 +229,27 @@ BEGIN
   END IF;
 
   FOR v_fk IN
-    SELECT c.conrelid::regclass AS tbl, a.attname AS col
+    SELECT c.conrelid::regclass AS tbl, format('%I.%I', n.nspname, r.relname) AS tbl_name, a.attname AS col
     FROM pg_constraint c
+    JOIN pg_class r ON r.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = r.relnamespace
     JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
     WHERE c.contype = 'f' AND c.confrelid = 'core.properties'::regclass
-    ORDER BY 1::text, 2
+    ORDER BY 2, 3
   LOOP
+    v_pk := core.pk_json_expr(v_fk.tbl);
     BEGIN
-      EXECUTE format('UPDATE %s SET %I = $1 WHERE %I = $2', v_fk.tbl, v_fk.col, v_fk.col) USING p_keep, p_drop;
+      EXECUTE format('WITH u AS (UPDATE %s SET %I = $1 WHERE %I = $2 RETURNING %s AS k) '
+                     'SELECT count(*), coalesce(jsonb_agg(k) FILTER (WHERE k IS NOT NULL), ''[]'') FROM u',
+                     v_fk.tbl, v_fk.col, v_fk.col, coalesce(v_pk, 'NULL::jsonb'))
+        INTO v_n, v_keys USING p_keep, p_drop;
     EXCEPTION WHEN unique_violation THEN
       RAISE EXCEPTION 'Both properties have a row in % (%) that may exist only once per property; resolve it there first',
-        v_fk.tbl, v_fk.col USING ERRCODE = '23505';
+        v_fk.tbl_name, v_fk.col USING ERRCODE = '23505';
     END;
-    GET DIAGNOSTICS v_n = ROW_COUNT;
     IF v_n > 0 THEN
-      v_moved := v_moved || jsonb_build_object(v_fk.tbl::text || '.' || v_fk.col, v_n);
+      v_moved := v_moved || jsonb_build_array(jsonb_build_object('table', v_fk.tbl_name, 'column', v_fk.col, 'count', v_n,
+                                                                 'keys', CASE WHEN v_pk IS NULL THEN NULL ELSE v_keys END));
     END IF;
   END LOOP;
 
@@ -253,10 +286,118 @@ BEGIN
   VALUES (p_drop, p_keep, v_keep.workspace_id, v_drop.address_hash)
   ON CONFLICT (old_property_id) DO UPDATE SET property_id = EXCLUDED.property_id;
 
-  INSERT INTO core.property_merges (workspace_id, kept_property_id, dropped_property_id, dropped_row, moved, reason, actor_user_id)
-  VALUES (v_keep.workspace_id, p_keep, p_drop, to_jsonb(v_drop), v_moved, p_reason, auth.uid());
+  INSERT INTO core.property_merges (workspace_id, kept_property_id, dropped_property_id, kept_row, dropped_row, moved, reason, actor_user_id)
+  VALUES (v_keep.workspace_id, p_keep, p_drop, to_jsonb(v_keep), to_jsonb(v_drop), v_moved, p_reason, auth.uid());
 
   RETURN jsonb_build_object('property_id', p_keep, 'merged', p_drop, 'moved', v_moved);
+END;
+$$;
+
+-- Undoes a merge: the dropped house comes back with its own id, every row that moved goes back
+-- to it, the kept house gets its columns as they were before the merge, and the alias goes.
+-- Workspace admins and the server. Refused when a moved table had no primary key, when the
+-- two houses now have the same address under the current rule (re-hash twins), or when the
+-- merge was undone already.
+CREATE FUNCTION core.unmerge_properties(p_merge_id bigint, p_reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = core, public
+AS $$
+DECLARE
+  m core.property_merges%ROWTYPE;
+  v_item jsonb;
+  v_pk text;
+  v_cols text;
+  v_set text;
+  v_n bigint;
+  v_back integer := 0;
+  v_field text;
+  v_type text;
+  v_best jsonb;
+  v_row jsonb;
+  v_norm text;
+BEGIN
+  SELECT * INTO m FROM core.property_merges WHERE id = p_merge_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Merge not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT (core.is_service_role() OR core.has_role(m.workspace_id, 'admin')) THEN
+    RAISE EXCEPTION 'Only workspace admins can undo a merge' USING ERRCODE = '42501';
+  END IF;
+  IF m.undone_at IS NOT NULL THEN
+    RAISE EXCEPTION 'This merge was undone already' USING ERRCODE = '22023';
+  END IF;
+  IF length(trim(coalesce(p_reason, ''))) < 3 THEN
+    RAISE EXCEPTION 'Say why the two are different houses' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(m.moved) e WHERE e -> 'keys' IS NULL OR jsonb_typeof(e -> 'keys') = 'null') THEN
+    RAISE EXCEPTION 'A table without a primary key took rows in this merge; undo it by hand' USING ERRCODE = '0A000';
+  END IF;
+  PERFORM 1 FROM core.properties WHERE id = m.kept_property_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'The kept house is gone (merged again or deleted); undo that first' USING ERRCODE = '22023';
+  END IF;
+
+  DELETE FROM core.property_aliases WHERE old_property_id = m.dropped_property_id;
+
+  -- The dropped house, as it was, keyed under today's address rule. Generated columns compute.
+  v_norm := core.normalize_address(
+    (m.dropped_row ->> 'address_line1') || coalesce(' ' || (m.dropped_row ->> 'unit'), ''),
+    m.dropped_row ->> 'city', m.dropped_row ->> 'state', m.dropped_row ->> 'zip');
+  v_row := m.dropped_row || jsonb_build_object('normalized_address', v_norm, 'address_hash', core.address_hash(v_norm));
+  SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO v_cols
+  FROM pg_attribute WHERE attrelid = 'core.properties'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+  BEGIN
+    EXECUTE format('INSERT INTO core.properties (%s) SELECT %s FROM jsonb_populate_record(NULL::core.properties, $1)', v_cols, v_cols)
+      USING v_row;
+  EXCEPTION WHEN unique_violation THEN
+    RAISE EXCEPTION 'The two houses have the same address or parcel under today''s rule, so they can''t be two houses' USING ERRCODE = '23505';
+  END;
+
+  -- Every row that moved goes back, if it still points at the kept house.
+  FOR v_item IN SELECT * FROM jsonb_array_elements(m.moved) LOOP
+    v_pk := core.pk_json_expr(to_regclass(v_item ->> 'table'));
+    IF v_pk IS NULL THEN
+      RAISE EXCEPTION 'Table % has no primary key now; undo by hand', v_item ->> 'table' USING ERRCODE = '0A000';
+    END IF;
+    EXECUTE format('UPDATE %s SET %I = $1 WHERE %I = $2 AND %s IN (SELECT jsonb_array_elements($3))',
+                   v_item ->> 'table', v_item ->> 'column', v_item ->> 'column', v_pk)
+      USING m.dropped_property_id, m.kept_property_id, v_item -> 'keys';
+    GET DIAGNOSTICS v_n = ROW_COUNT;
+    v_back := v_back + v_n;
+  END LOOP;
+
+  -- The kept house's own columns as they were before the merge filled its gaps.
+  SELECT string_agg(format('%I = r.%I', attname, attname), ', ' ORDER BY attnum) INTO v_set
+  FROM pg_attribute
+  WHERE attrelid = 'core.properties'::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = ''
+    AND attname NOT IN ('id', 'workspace_id', 'normalized_address', 'address_hash', 'created_at', 'created_by', 'updated_at');
+  EXECUTE format('UPDATE core.properties p SET %s FROM jsonb_populate_record(NULL::core.properties, $1) r WHERE p.id = $2', v_set)
+    USING m.kept_row, m.kept_property_id;
+  -- Then each house's fact columns follow its own facts again.
+  FOR v_field, v_type IN
+    SELECT DISTINCT f.field, core.property_fact_column_type(f.field) FROM core.property_facts f
+    WHERE f.property_id IN (m.kept_property_id, m.dropped_property_id) AND core.property_fact_column_type(f.field) IS NOT NULL
+  LOOP
+    FOR v_best, v_n IN
+      SELECT DISTINCT ON (f.property_id) f.value, 0 FROM core.property_facts f
+      WHERE f.property_id = m.kept_property_id AND f.field = v_field
+      ORDER BY f.property_id, core.fact_source_rank(f.source) DESC, f.observed_at DESC, f.id DESC
+    LOOP
+      EXECUTE format('UPDATE core.properties SET %I = ($1 #>> ''{}'')::%s WHERE id = $2', v_field, v_type) USING v_best, m.kept_property_id;
+    END LOOP;
+    FOR v_best, v_n IN
+      SELECT DISTINCT ON (f.property_id) f.value, 0 FROM core.property_facts f
+      WHERE f.property_id = m.dropped_property_id AND f.field = v_field
+      ORDER BY f.property_id, core.fact_source_rank(f.source) DESC, f.observed_at DESC, f.id DESC
+    LOOP
+      EXECUTE format('UPDATE core.properties SET %I = ($1 #>> ''{}'')::%s WHERE id = $2', v_field, v_type) USING v_best, m.dropped_property_id;
+    END LOOP;
+  END LOOP;
+
+  UPDATE core.property_merges SET undone_at = now(), undone_by = auth.uid(), undo_reason = trim(p_reason) WHERE id = m.id;
+  RETURN jsonb_build_object('property_id', m.kept_property_id, 'restored', m.dropped_property_id, 'moved_back', v_back);
 END;
 $$;
 
@@ -394,6 +535,8 @@ BEGIN
     WINDOW w AS (PARTITION BY m.workspace_id, m.new_hash ORDER BY m.created_at, m.id)
   LOOP
     CONTINUE WHEN v_row.drop_id = v_row.keep_id;
+    RAISE NOTICE 'merge % into % (%)', v_row.drop_id, v_row.keep_id,
+      (SELECT address_line1 || coalesce(', ' || city, '') FROM core.properties WHERE id = v_row.drop_id);
     PERFORM core.merge_properties_unchecked(v_row.keep_id, v_row.drop_id, 'Same address under the shared address rule');
     v_merged := v_merged + 1;
   END LOOP;
@@ -608,6 +751,8 @@ REVOKE ALL ON FUNCTION core.normalize_address_canonical(text, text, text, text) 
 REVOKE ALL ON FUNCTION core.current_property_id(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION core.merge_properties_unchecked(uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION core.merge_properties(uuid, uuid, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION core.unmerge_properties(bigint, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION core.pk_json_expr(regclass) FROM PUBLIC;
 REVOKE ALL ON FUNCTION core.rehash_properties() FROM PUBLIC;
 REVOKE ALL ON FUNCTION core.zip_tracts(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION core.tract_zips(text) FROM PUBLIC;
@@ -617,6 +762,7 @@ REVOKE ALL ON FUNCTION core.emit_event(uuid, text, text, text, uuid, uuid, jsonb
 GRANT EXECUTE ON FUNCTION core.normalize_address_canonical(text, text, text, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION core.current_property_id(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION core.merge_properties(uuid, uuid, text) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION core.unmerge_properties(bigint, text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION core.rehash_properties() TO service_role;
 GRANT EXECUTE ON FUNCTION core.zip_tracts(text) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION core.tract_zips(text) TO authenticated, service_role;

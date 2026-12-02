@@ -178,8 +178,11 @@ SELECT pg_temp.check((SELECT count(*) FROM app_test.projects WHERE property_id =
 SELECT pg_temp.check((SELECT property_id FROM core.files WHERE path = :'ws_f' || '/build/typo.jpg') = :'p_good', 'files moved');
 SELECT pg_temp.check((SELECT property_id FROM core.events WHERE id = :ev) = :'p_good', 'events moved');
 SELECT pg_temp.check((SELECT sqft FROM core.properties WHERE id = :'p_good') = 1450, 'facts moved and the current value follows them');
-SELECT pg_temp.check((SELECT (moved ->> 'app_test.projects.property_id')::int FROM core.property_merges WHERE dropped_property_id = :'p_typo') = 1,
-  'the merge log says what moved');
+SELECT pg_temp.check((SELECT (e ->> 'count')::int FROM core.property_merges m, jsonb_array_elements(m.moved) e
+  WHERE m.dropped_property_id = :'p_typo' AND e ->> 'table' = 'app_test.projects') = 1
+  AND (SELECT jsonb_array_length(e -> 'keys') FROM core.property_merges m, jsonb_array_elements(m.moved) e
+  WHERE m.dropped_property_id = :'p_typo' AND e ->> 'table' = 'core.files') = 1,
+  'the merge log lists every moved row by its key');
 SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
 SELECT pg_temp.check(core.current_property_id(:'p_typo') = :'p_good', 'the old id leads to the kept house');
 SELECT core.resolve_property(:'ws_f', '77 Bardstwon Rd', 'Louisville', 'KY', '40204') AS again \gset
@@ -188,6 +191,37 @@ SELECT pg_temp.check((:'again'::jsonb ->> 'property_id') = :'p_good' AND (:'agai
 SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f3');
 SELECT pg_temp.check(core.current_property_id(:'p_typo') IS NULL, 'an outsider learns nothing from an old id');
 SELECT pg_temp.check((SELECT count(*) FROM core.property_aliases) = 0, 'an outsider sees no aliases');
+
+-- 3b. Undo a wrong merge: the dropped house returns with its id and its own rows.
+RESET ROLE;
+SELECT set_config('t.mid', (SELECT id::text FROM core.property_merges WHERE dropped_property_id = :'p_typo'), false);
+SELECT set_config('t.twin_mid', (SELECT id::text FROM core.property_merges WHERE dropped_property_id = '00000000-0000-0000-0000-0000000a0002'), false);
+SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f2');
+DO $$ BEGIN
+  PERFORM core.unmerge_properties(current_setting('t.mid')::bigint, 'not the same house');
+  RAISE EXCEPTION 'FAILED: a member undid a merge';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'ok  a plain member cannot undo a merge'; END $$;
+SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
+SELECT core.unmerge_properties(current_setting('t.mid')::bigint, 'Two different houses after all') AS um \gset
+RESET ROLE;
+SELECT pg_temp.check(EXISTS (SELECT 1 FROM core.properties WHERE id = :'p_typo' AND address_line1 = '77 Bardstwon Rd'), 'the dropped house is back with its own id');
+SELECT pg_temp.check((SELECT count(*) FROM app_test.projects WHERE property_id = :'p_typo') = 1
+  AND (SELECT count(*) FROM app_test.projects WHERE property_id = :'p_good') = 1, 'each house has its own project again');
+SELECT pg_temp.check((SELECT property_id FROM core.files WHERE path = :'ws_f' || '/build/typo.jpg') = :'p_typo'
+  AND (SELECT property_id FROM core.events WHERE id = :ev) = :'p_typo', 'files and events went back');
+SELECT pg_temp.check((SELECT sqft FROM core.properties WHERE id = :'p_typo') = 1450 AND (SELECT sqft FROM core.properties WHERE id = :'p_good') IS NULL,
+  'facts went back, and the kept house lost the value it borrowed');
+SELECT pg_temp.check(NOT EXISTS (SELECT 1 FROM core.property_aliases WHERE old_property_id = :'p_typo'), 'the alias is gone');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
+DO $$ BEGIN
+  PERFORM core.unmerge_properties(current_setting('t.mid')::bigint, 'again');
+  RAISE EXCEPTION 'FAILED: undid twice';
+EXCEPTION WHEN invalid_parameter_value THEN RAISE NOTICE 'ok  a merge is undone once'; END $$;
+DO $$ BEGIN
+  PERFORM core.unmerge_properties(current_setting('t.twin_mid')::bigint, 'twins');
+  RAISE EXCEPTION 'FAILED: re-hash twins were split';
+EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'ok  houses with the same address cannot be split'; END $$;
+RESET ROLE;
 
 -- 4. How an app's foreign key to core.properties should be declared: RESTRICT (Build's
 --    proposal for build.projects) or NO ACTION, never CASCADE. Both keep a property while an
