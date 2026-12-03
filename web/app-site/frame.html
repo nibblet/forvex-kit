@@ -1,0 +1,131 @@
+<!doctype html>
+<!--
+  forVEX app-site frame: reference markup, filled in as Scan's page.
+  For another app, change only what the comments marked "per app" say. Spec: README.md.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>forVEX Scan: the frame</title>
+  <link rel="stylesheet" href="frame.css">
+  <style>body { margin: 0; background: var(--canvas); font-family: var(--font); } main { min-height: 60vh; }</style>
+</head>
+<body>
+
+<header class="fx-header">
+  <div class="fx-wrap">
+    <!-- per app: the icon is this app's App Store icon; the name after VEX is this app -->
+    <a class="fx-lockup fx-tap" href="#top" aria-label="forVEX Scan, top of page">
+      <img src="/assets/icons/scan.png" alt="">
+      <span><span class="fx-for">for</span><span class="fx-vex">VEX</span> <span class="fx-app">Scan</span></span>
+    </a>
+
+    <!-- per app: up to 3 anchors on this page, shown from 1024px up. Optional. -->
+    <nav class="fx-sections" aria-label="On this page">
+      <a class="fx-tap" href="#try">See it read</a>
+      <a class="fx-tap" href="#chatgpt">Why not ChatGPT?</a>
+      <a class="fx-tap" href="#faq">Questions</a>
+    </nav>
+
+    <div class="fx-apps" data-fx-apps>
+      <button class="fx-apps-button fx-tap" type="button" aria-expanded="false" aria-controls="fx-apps-panel">Apps <span aria-hidden="true">&#9662;</span></button>
+      <div class="fx-apps-panel" id="fx-apps-panel" hidden>
+        <!-- Same order and copy on every site. per app: ?src=<app>-site, and the current app's row
+             gets aria-current="page", href="#top" and the YOU'RE HERE tag. -->
+        <ul>
+          <li><a href="https://train.forvex.app/?src=scan-site">
+            <img src="/assets/icons/train.png" alt=""><strong>forVEX Train</strong><em class="fx-tag">App Store</em>
+            <span>Practice the seller call before the real one.</span></a></li>
+          <li><a href="https://forvex.app/apps?src=scan-site#deal">
+            <img src="/assets/icons/deal.png" alt=""><strong>forVEX Deal</strong><em class="fx-tag is-soon">Soon</em>
+            <span>Type an address. See every exit at once.</span></a></li>
+          <li><a href="https://build.forvex.app/?src=scan-site">
+            <img src="/assets/icons/build.png" alt=""><strong>forVEX Build</strong><em class="fx-tag">App Store</em>
+            <span>Walk the house. Leave with a priced scope.</span></a></li>
+          <li><a href="#top" aria-current="page">
+            <img src="/assets/icons/scan.png" alt=""><strong>forVEX Scan</strong><em class="fx-tag">You're here</em>
+            <span>Scan the paperwork. Keep the numbers.</span></a></li>
+        </ul>
+        <a class="fx-apps-all" href="https://forvex.app/apps?src=scan-site">All forVEX apps on forvex.app &rarr;</a>
+      </div>
+    </div>
+
+    <!-- Build only: <a class="fx-signin fx-tap" href="/auth">Sign in</a> (Build's web sign-in is being deprecated; no other app adds one) -->
+
+    <!-- per app: https://apps.apple.com/app/id<id> (Train 6839188965, Build 6840024279, Scan 6840769461).
+         A site's own redirect is fine if it lands there. Deal: a "Get notified" button until it ships. -->
+    <a class="fx-badge fx-tap" href="https://apps.apple.com/app/id6840769461" aria-label="Download forVEX Scan on the App Store">
+      <img src="/assets/app-store-badge.svg" alt="Download on the App Store">
+    </a>
+  </div>
+</header>
+
+<main id="top">
+  <!-- The app's own page goes here: hero, demo, features. Everything between the header and the
+       family strip belongs to the app's team. -->
+</main>
+
+<section class="fx-family" aria-labelledby="fx-family-title">
+  <div class="fx-wrap">
+    <h2 id="fx-family-title">Part of forVEX. Works on its own.</h2>
+    <!-- per app: one sentence in this app's voice -->
+    <p>Scan stands on its own. It's also one of the tools built inside a working real estate business.</p>
+    <ul class="fx-cards">
+      <li><a class="fx-card" href="https://train.forvex.app/?src=scan-site">
+        <img src="/assets/icons/train.png" alt=""><small>forVEX</small><strong>Train</strong>
+        <p>Practice the seller call before the real one.</p><em class="fx-tag">On the App Store</em></a></li>
+      <li><a class="fx-card" href="https://forvex.app/apps?src=scan-site#deal">
+        <img src="/assets/icons/deal.png" alt=""><small>forVEX</small><strong>Deal</strong>
+        <p>Type an address. See every exit at once.</p><em class="fx-tag is-soon">Coming soon</em></a></li>
+      <li><a class="fx-card" href="https://build.forvex.app/?src=scan-site">
+        <img src="/assets/icons/build.png" alt=""><small>forVEX</small><strong>Build</strong>
+        <p>Walk the house. Leave with a priced scope.</p><em class="fx-tag">On the App Store</em></a></li>
+      <li><a class="fx-card" href="#top" aria-current="page">
+        <img src="/assets/icons/scan.png" alt=""><small>forVEX</small><strong>Scan</strong>
+        <p>Scan the paperwork. Keep the numbers.</p><em class="fx-tag">You're here</em></a></li>
+    </ul>
+    <a class="fx-family-all" href="https://forvex.app/apps?src=scan-site">See all forVEX apps &nearr;</a>
+  </div>
+</section>
+
+<footer class="fx-footer">
+  <div class="fx-wrap">
+    <div class="fx-footer-grid">
+      <div>
+        <a class="fx-lockup" href="#top" aria-label="forVEX Scan, top of page">
+          <img src="/assets/icons/scan.png" alt="">
+          <span><span class="fx-for">for</span><span class="fx-vex">VEX</span> <span class="fx-app">Scan</span></span>
+        </a>
+        <!-- per app: what it is, then the operator line in this app's words -->
+        <p>The free contract scanner for real estate investors and wholesalers. Built by an operator who signs these contracts.</p>
+      </div>
+      <nav aria-label="forVEX apps">
+        <h4>forVEX apps</h4>
+        <ul>
+          <li><a href="https://train.forvex.app/?src=scan-site">Train</a></li>
+          <li><a href="https://forvex.app/apps?src=scan-site#deal">Deal (soon)</a></li>
+          <li><a href="https://build.forvex.app/?src=scan-site">Build</a></li>
+          <li><a href="#top">Scan</a></li>
+          <li><a href="https://forvex.app/?src=scan-site">forvex.app &nearr;</a></li>
+        </ul>
+      </nav>
+      <nav aria-label="Scan">
+        <!-- per app: App Store, then the web app if there is one (Train: Web demo; Build: Sign in), then Support, Privacy, Terms -->
+        <h4>Scan</h4>
+        <ul>
+          <li><a href="https://apps.apple.com/app/id6840769461">App Store</a></li>
+          <li><a href="/support">Support</a></li>
+          <li><a href="/privacy">Privacy</a></li>
+          <li><a href="/terms">Terms</a></li>
+        </ul>
+      </nav>
+    </div>
+    <!-- per app: the middle sentence is optional, one line of app-specific disclaimer -->
+    <p class="fx-legal">&copy; 2026 forVEX. forVEX Scan reads documents to save you typing. Check what it reads before you rely on it. Apple, the Apple logo and iPhone are trademarks of Apple Inc.</p>
+  </div>
+</footer>
+
+<script src="frame.js"></script>
+</body>
+</html>
