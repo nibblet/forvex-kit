@@ -28,6 +28,10 @@
       <a class="fx-tap" href="#faq">Questions</a>
     </nav>
 
+    <!-- Every site: Pricing, to the page's own #pricing section. Shown from 640px up, never renamed
+         ("Plans" is not used). Not one of the 3 section links. -->
+    <a class="fx-pricing-link fx-tap" href="#pricing">Pricing</a>
+
     <div class="fx-apps" data-fx-apps>
       <button class="fx-apps-button fx-tap" type="button" aria-expanded="false" aria-controls="fx-apps-panel">Apps <span aria-hidden="true">&#9662;</span></button>
       <div class="fx-apps-panel" id="fx-apps-panel" hidden>
@@ -63,7 +67,37 @@
 
 <main id="top">
   <!-- The app's own page goes here: hero, demo, features. Everything between the header and the
-       family strip belongs to the app's team. -->
+       family strip belongs to the app's team, except the pricing section below, which every page
+       has, last before the family strip. -->
+
+  <!-- Every site: the pricing section. Free first, then each paid plan from the App Store listing.
+       Prices are the App Store prices, never rounded or made up. Scan has one card. -->
+  <section class="fx-pricing" id="pricing" aria-labelledby="fx-pricing-title">
+    <div class="fx-wrap">
+      <h2 id="fx-pricing-title">Free. Really.</h2>
+      <!-- per app: one line on how the app is paid for -->
+      <p>No price, no subscription, no in-app purchases, no ads.</p>
+      <ul class="fx-plans">
+        <li class="fx-plan">
+          <h3>Free</h3>
+          <p class="fx-price"><strong>$0</strong></p>
+          <ul>
+            <li>Unlimited scans and searchable PDFs</li>
+            <li>No account, no watermark</li>
+          </ul>
+        </li>
+        <!-- A paid plan, as on Build or Deal:
+        <li class="fx-plan is-featured">
+          <h3>Pro</h3>
+          <p class="fx-price"><strong>$99</strong> a month</p>
+          <p class="fx-price-alt">or $79 a month paid yearly</p>
+          <ul><li>What Pro adds, in the app's words</li></ul>
+        </li> -->
+      </ul>
+      <!-- per app: the trial line if the app has one, e.g. "Every new account starts with 14 days of Pro."
+           Apps that sell anything add: "Plans are billed through the App Store." -->
+    </div>
+  </section>
 </main>
 
 <section class="fx-family" aria-labelledby="fx-family-title">
@@ -111,10 +145,11 @@
         </ul>
       </nav>
       <nav aria-label="Scan">
-        <!-- per app: App Store, then the web app if there is one (Train: Web demo; Build: Sign in), then Support, Privacy, Terms -->
+        <!-- per app: App Store, then the web app if there is one (Train: Web demo; Build: Sign in), then Pricing, Support, Privacy, Terms -->
         <h4>Scan</h4>
         <ul>
           <li><a href="https://apps.apple.com/app/id6840769461">App Store</a></li>
+          <li><a href="#pricing">Pricing</a></li>
           <li><a href="/support">Support</a></li>
           <li><a href="/privacy">Privacy</a></li>
           <li><a href="/terms">Terms</a></li>
