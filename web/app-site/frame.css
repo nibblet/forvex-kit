@@ -57,8 +57,10 @@
   background: none; border: 0; cursor: pointer;
 }
 .fx-sections a:hover, .fx-signin:hover, .fx-apps-button:hover, .fx-apps-button[aria-expanded="true"] { color: var(--text); }
-.fx-signin { display: none; }
-@media (min-width: 640px) { .fx-signin { display: inline-flex; } }
+.fx-pricing-link { padding: 0 12px; color: var(--text-secondary); text-decoration: none; font: 400 14px/1 var(--font); }
+.fx-pricing-link:hover { color: var(--text); }
+.fx-signin, .fx-pricing-link { display: none; }
+@media (min-width: 640px) { .fx-signin, .fx-pricing-link { display: inline-flex; } }
 
 .fx-badge img { height: 40px; width: auto; display: block; }
 @media (max-width: 639px) { .fx-badge img { height: 34px; } }
@@ -84,6 +86,21 @@
 .fx-tag { font: 500 10px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
 .fx-tag.is-soon { color: var(--text-tertiary); }
 .fx-apps-all { display: block; padding: 12px; color: var(--accent); font: 500 14px/1 var(--font); text-decoration: none; border-top: 1px solid var(--border); margin-top: 4px; }
+
+/* ---------- Pricing ---------- */
+.fx-pricing { padding: 96px 0; border-top: 1px solid var(--border); scroll-margin-top: var(--bar); }
+.fx-pricing h2 { font: 400 clamp(40px, 6vw, 88px)/0.92 var(--display); text-transform: uppercase; color: var(--text); margin: 0 0 16px; }
+.fx-pricing .fx-wrap > p { color: var(--text-secondary); font: 400 18px/1.55 var(--font); max-width: 40em; margin: 0 0 40px; }
+.fx-plans { display: grid; gap: 16px; grid-template-columns: 1fr; list-style: none; margin: 0; padding: 0; }
+@media (min-width: 768px) { .fx-plans { grid-template-columns: repeat(auto-fit, minmax(240px, 360px)); } }
+.fx-plan { padding: 24px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+.fx-plan.is-featured { background: var(--accent-tint); border-color: var(--accent-border); }
+.fx-plan h3 { margin: 0 0 12px; font: 500 11px/1 var(--mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--text-tertiary); }
+.fx-price { margin: 0; color: var(--text-secondary); font: 400 15px/1.2 var(--font); }
+.fx-price strong { font: 400 48px/1 var(--display); color: var(--text); margin-right: 6px; }
+.fx-price-alt { margin: 6px 0 0; color: var(--text-secondary); font: 400 14px/1.4 var(--font); }
+.fx-plan ul { list-style: none; margin: 20px 0 0; padding: 0; color: var(--text-secondary); font: 400 15px/1.5 var(--font); }
+.fx-plan li { padding: 6px 0; border-top: 1px solid var(--border); }
 
 /* ---------- Family strip ---------- */
 .fx-family { padding: 96px 0; border-top: 1px solid var(--border); }
