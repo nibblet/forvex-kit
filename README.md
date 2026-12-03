@@ -11,6 +11,7 @@ Shared code for the public forVEX apps on the **forvex-apps** Supabase project.
 | `contracts/SHARED_FOUNDATION.md` | What Run, Deal and Build share: owners, stable ids, links by id and revision, the one record in three layers, events, safe merges |
 | `schemas/forvex.schema.json` | The forvex.json registry card schema |
 | `docs/ADOPTING.md` | What an app does to move onto forvex-apps |
+| `web/app-site` | The app marketing sites' shared header, family strip and footer: a reference each site ports |
 
 ## Applying the core migrations
 
