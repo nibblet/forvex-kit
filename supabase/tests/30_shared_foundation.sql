@@ -71,7 +71,12 @@ SELECT pg_temp.check(core.normalize_address('12 Main St.', 'Louisville', 'KY', '
 SELECT pg_temp.as_user('00000000-0000-0000-0000-0000000000f1');
 SELECT core.resolve_property(:'ws_f', '500 Oak Street', 'Louisville', 'KY', '40205') AS r1 \gset
 SELECT core.resolve_property(:'ws_f', '500 Oak St', 'Louisville', 'KY', '40205-1234') AS r2 \gset
-SELECT pg_temp.check((:'r1'::jsonb ->> 'property_id') <> (:'r2'::jsonb ->> 'property_id'), 'a ZIP+4 is a different address text (as in reecosystem)');
+-- A ZIP+4 is a different address text (as in reecosystem), but the same street in the same
+-- five-digit ZIP is one house (20261211000100).
+SELECT pg_temp.check(core.normalize_address('500 Oak St', 'Louisville', 'KY', '40205-1234') <> core.normalize_address('500 Oak St', 'Louisville', 'KY', '40205'),
+  'a ZIP+4 is a different address text (as in reecosystem)');
+SELECT pg_temp.check((:'r1'::jsonb ->> 'property_id') = (:'r2'::jsonb ->> 'property_id') AND (:'r2'::jsonb ->> 'matched_by') = 'street',
+  'but the same house: same street, same five-digit ZIP');
 SELECT core.resolve_property(:'ws_f', '500 Oak St', 'Louisville', 'KY', '40205') AS r3 \gset
 SELECT pg_temp.check((:'r1'::jsonb ->> 'property_id') = (:'r3'::jsonb ->> 'property_id') AND (:'r3'::jsonb ->> 'matched_by') = 'address',
   'Oak Street and Oak St are one house');
