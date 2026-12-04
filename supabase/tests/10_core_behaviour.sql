@@ -170,6 +170,20 @@ SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'gpt-realtime-
 SELECT pg_temp.check((SELECT cost_usd FROM core.ai_cost('openai', 'tts-1', now(), 0, 0, 0, 0, 2000)) = 0.03,
   'tts-1 is priced by characters');
 
+-- Proof & Ash (20261130000100_core_app_proofash.sql): catalog only, no customer accounts.
+RESET ROLE;
+SELECT pg_temp.check((SELECT NOT self_serve AND schemas = '{proofash}' AND 'com.paulcobb.cellar' = ANY (bundle_ids)
+                        AND purge_fn = 'core.account_purge_none' FROM core.apps WHERE key = 'proofash'),
+  'Proof & Ash is registered, not self-serve, with the no-op purge');
+SELECT pg_temp.as_user('00000000-0000-0000-0000-00000000000b');
+DO $$
+BEGIN
+  PERFORM core.rpc_account_deletion_plan('proofash', 'app');
+  RAISE EXCEPTION 'FAILED: a Proof & Ash account could be closed from the app';
+EXCEPTION WHEN invalid_parameter_value THEN
+  RAISE NOTICE 'ok  nobody closes a Proof & Ash account from the app';
+END $$;
+
 -- 10. Public-record facts (20261130130000_core_public_record_facts.sql).
 RESET ROLE;
 CREATE OR REPLACE FUNCTION pg_temp.refused(p_sql text, p_what text) RETURNS void LANGUAGE plpgsql AS $$
