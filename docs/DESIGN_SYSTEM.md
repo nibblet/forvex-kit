@@ -141,7 +141,7 @@ Screens sit on the canvas with the **blueprint grid** (`.coreScreen()`, or `.cor
 for a `List` or `Form`): neutral for browsing, `.active` (orange) for capture and live work,
 `.review` (wider) for long reading. The grid draws in dark mode only.
 
-## Components (ForvexCore 0.3.0)
+## Components (ForvexCore 0.4.0)
 
 | Role | Component | Notes |
 |---|---|---|
@@ -163,6 +163,7 @@ for a `List` or `Form`): neutral for browsing, `.active` (orange) for capture an
 | Dialog and confirmation | `CoreDialog`, `.coreConfirm(isPresented:_:action:)`, `CoreConfirmation` | Buttons stack at large text sizes |
 | Custom tab bar | `CoreTabBar`, `CoreTabItem`, `CoreTabSymbol` | For apps that draw their own shell; others keep `TabView` |
 | Data table | `CoreDataTable`, `CoreTableColumn`, `CoreTableRow`, `CoreTableValue` | Sortable, scrolls sideways |
+| Home market (0.4.0) | `CoreAreaSetupView`, `CoreArea`, `CoreHomeMarket`, `CoreHomeMarketClient` | The shared "Where do you work?" setup step and its API client. iOS only (MapKit). [LOCATION.md](./LOCATION.md) |
 
 Train's own copies of these (forvex-train-ios `Design/Core/`) move to the package in Train's
 next pin change. Its tab icons stay Lucide through `CoreTabBar`'s `icon` builder.
@@ -196,6 +197,7 @@ Rules every app follows, whether or not a component exists for them yet.
 
 | Version | Date | Change |
 |---|---|---|
+| 0.4.0 | 2026-12-04 | The home market: `CoreAreaSetupView` (Apple's address search on the phone, a ZIP field when a city has several, a typed ZIP on its own), `CoreArea`, `CoreHomeMarket` and `CoreHomeMarketClient` for `GET`/`PUT /api/workspace/location`. Every app asks once per workspace at setup ([LOCATION.md](./LOCATION.md)). |
 | 0.3.0 | 2026-12-02 | Pipeline colours: a hue per stage and per exit strategy (`CoreHue`, `CoreStageHue`, `CoreStrategyHue`), `palette.ink(_:)` and `palette.tint(_:)`, `CoreTag` and `CoreStripe`. `CorePalette` gains `scheme` (an init parameter that defaults to dark, so existing palettes build unchanged). First used by Deal's list and deal screen. |
 | 0.2.1 | 2026-11-29 | `CoreButtonStyle` (`CoreButton`'s look for `ShareLink`, `Menu` labels and custom buttons). `.coreConfirm` presents over the whole window on iOS (a clear full-screen cover, fading in), so it covers the tab and navigation bars and works from inside a `List` section. The confirm action runs after the dialog has closed. |
 | 0.2.0 | 2026-11-29 | Form fields (input with help text, select, segment control), list rows, key-value, collapsible section, dividers, skeletons and a loading/error/empty container, dialog and the confirmation modifier, a custom tab bar, and the data table. Moved from Train, with Dynamic Type, SF Symbols in place of Lucide, a hairline on list rows like cards, and `CorePressableStyle` in place of Train's lift. Form and confirmation patterns written down. |

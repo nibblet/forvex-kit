@@ -26,6 +26,16 @@ reecosystem and don't change.
   (code expired or used, send a new one). For anything else show "Couldn't sign in" with the
   error code in muted text.
 
+### The home market, right after sign-in
+
+- Right after `core.start_workspace`, call `GET /api/workspace/location`. When `needsSetup`
+  (nothing set, and this person is an owner or admin), show ForvexCore's `CoreAreaSetupView` as
+  the first setup step and save with `CoreHomeMarketClient.set`. When it is already set, skip it:
+  another forVEX app asked.
+- Don't ask for a ZIP, city or market of your own. Read the workspace's (`location.zip`,
+  `market_id`, `market_label`, `city`, `state`, `time_zone`).
+- Add the Home market row to Settings. Details: [LOCATION.md](./LOCATION.md).
+
 ## 2. Your schema
 
 - One schema per app, named for the app key (`train`, `build`, `deal`). Scan needs none until it syncs.

@@ -6,7 +6,7 @@
   "default_branch": "main",
   "tier": "B",
   "stage": "Prototype",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "platform": "docs",
   "stack": "ForvexCore Swift package; forvex-apps core migrations (SQL); connector contract; forvex.json schema",
   "hosting": "none",
@@ -19,5 +19,5 @@
   "support_email": "",
   "owner_bot": "Code Lead",
   "notes": "Shared code for the public forvex-apps line. ForvexCore copied from reecosystem-core at 0.2.1 (the two may diverge). The only home of forvex-apps core migrations. Nothing hosts this repo.",
-  "updated": "2026-12-02"
+  "updated": "2026-12-04"
 }
