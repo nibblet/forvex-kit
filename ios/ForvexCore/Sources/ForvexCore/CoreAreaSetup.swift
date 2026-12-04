@@ -88,16 +88,16 @@ extension CoreAreaSearch {
 }
 
 /// The completer's delegate. MapKit calls it on the main thread, where the completer was made.
-private final class CompleterRelay: NSObject, MKLocalSearchCompleterDelegate {
+@MainActor
+private final class CompleterRelay: NSObject, @preconcurrency MKLocalSearchCompleterDelegate {
     weak var owner: CoreAreaSearch?
 
     func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        let results = completer.results
-        MainActor.assumeIsolated { owner?.received(results) }
+        owner?.received(completer.results)
     }
 
     func completer(_ completer: MKLocalSearchCompleter, didFailWithError error: Error) {
-        MainActor.assumeIsolated { owner?.searchFailed() }
+        owner?.searchFailed()
     }
 }
 
