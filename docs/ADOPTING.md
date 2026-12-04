@@ -16,6 +16,15 @@ reecosystem and don't change.
   person switches workspace.
 - Sign out clears the shared Keychain entry, so it signs out every forVEX app on the phone. Say
   so on the button's confirmation.
+- **Always a code, never a link.** Call `signInWithOTP(email:)` with no `redirectTo` and ask for the
+  6-digit code. The project's **Confirm signup** and **Magic Link** email templates both carry
+  `{{ .Token }}` and no `{{ .ConfirmationURL }}`: a link lands on the project Site URL, which is
+  `run.forvex.app` because Run's OAuth server needs it, so a new person tapping it ends up in Run.
+- **Show the real error.** Only a `URLError` means "check your connection". Map the auth error
+  codes: `over_email_send_rate_limit` (too many codes this hour, try later or use Apple),
+  the 60-second resend window (wait a minute; count down on the resend button), `otp_expired`
+  (code expired or used, send a new one). For anything else show "Couldn't sign in" with the
+  error code in muted text.
 
 ## 2. Your schema
 
