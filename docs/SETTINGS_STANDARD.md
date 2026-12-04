@@ -8,7 +8,7 @@ Reference implementations: reScan for the layout (`reScan/Library/SettingsView.s
 `SettingsExtras.swift`); forVEX Train for choice cards; forVEX Build (REbuild) for AI consent,
 the deletion preview, subscriptions and iPad. Adopted 2026-11-28 (Paul). For forvex-apps the canonical copy is this one in `forvex-kit/docs/SETTINGS_STANDARD.md` (copied from reecosystem-core at 0.2.1); where it says `core.rpc_*`, it means the forvex-apps functions in [`CORE_SCHEMA.md`](./CORE_SCHEMA.md).
 
-Revision 6, 2026-11-29: colours, type, cards, rows, choice cards, headers and footers come from
+Revision 7, 2026-12-04: a **Home market** row (where the person works, set once per workspace and shared by every app) in the Workspace group; the same `CoreAreaSetupView` as first-run setup. Revision 6, 2026-11-29: colours, type, cards, rows, choice cards, headers and footers come from
 the ForvexCore package ([`DESIGN_SYSTEM.md`](./DESIGN_SYSTEM.md)); this file keeps only the Settings
 layout and points to those components. Revision 5, 2026-11-28: one visual spec for every app ("Visual spec" below), and Sign out and
 Delete account move from the hero to a last **Account** group at the bottom, so signing out is
@@ -34,7 +34,7 @@ Groups come in this order. Leave a group out when the app has nothing for it; ne
 | # | Group | What goes in it | Example |
 |---|---|---|---|
 | 1 | **Account hero** | Only if the app signs in. Signed in: initials badge, the app's name ("Signed in to forVEX Build"), the name when known, and the email. Nothing to tap: Sign out and Delete account live in group 9. Signed out: a title, one line on what signing in gives you, the form. If the app offers Sign in with Apple, it goes first; it is required only when the app offers another third-party login (4.8), so email-only is fine. No section header: the hero is the header. | Build: name and email under "Signed in to forVEX Build" |
-| 2 | **Workspace** | Only if the app has shared workspaces. One collapsed row: the current workspace as the title, your role as the subtitle, a picker on tap. Members and invites live here too. | Build: workspace switch, Owner / Editor / Viewer |
+| 2 | **Workspace** | Only if the app has shared workspaces. One collapsed row: the current workspace as the title, your role as the subtitle, a picker on tap. Members and invites live here too. **Home market** sits here, or at the top of group 4 when the app has no Workspace group ([LOCATION.md](./LOCATION.md)). | Build: workspace switch, Owner / Editor / Viewer, Home market |
 | 3 | **Security** | App lock (Face ID / Touch ID / passcode), anything that hides content (app switcher, Spotlight), saved signatures. | Scan: Require Face ID, My Signature |
 | 4 | **App choices** | The few choices that change what the app does day to day. One section per topic, named for the job, not the tech. Choice cards are allowed here (see Rules). **AI features** sit here as their own section. **Appearance**, if the app supports light mode, is the last section of this group. | Scan: New scans, AI summaries. Build: Estimating defaults, Rehab rates, AI features, Appearance |
 | 5 | **Plan** | Only if the app sells anything. Current plan and renewal date, Manage subscription (opens the App Store's sheet), Restore purchases. | Build: plan, Restore |

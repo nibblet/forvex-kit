@@ -22,7 +22,7 @@ deletion. Everything else lives in an app schema (`scan`, `train`, `build`, `dea
 | Apps | `core.apps` | One row per app: bundle ids, trial, daily AI cap, deletion hooks, `internal` for private apps (Run) |
 | People | `core.users` | `id = auth.users.id`. Name, email, time zone, channels, default workspace, platform role |
 | | `core.app_accounts` | Which apps a person opened, last workspace per app, trial used |
-| Workspaces | `core.workspaces` | `personal` or `team`, owner, and the shared settings (market, location, time zone, logo, colour) |
+| Workspaces | `core.workspaces` | `personal` or `team`, owner, and the shared settings (home market: ZIP, market, city, state, point, time zone; logo, colour). See [LOCATION.md](./LOCATION.md) |
 | | `core.workspace_members` | Role: `owner`, `admin`, `member`, `viewer` |
 | | `core.workspace_invites` | Email invites, by token hash |
 | Billing | `core.entitlements` | One row per workspace per app: tier, source, trial, billing status, seats, feature flags |
@@ -57,6 +57,7 @@ and `<app>.user_settings` (one row per person), with typed columns.
 | Call | Who | Does |
 |---|---|---|
 | `core.start_workspace(app, workspace_id?)` | person, after every sign-in | Creates the person, opens the app account, makes a personal workspace the first time, makes sure the workspace has the app, returns person, workspace, workspaces and plan |
+| `core.set_workspace_location(workspace_id, zip, city, state, market_id, market_label, time_zone?, latitude?, longitude?, actor?)` | server (forvex-apps-api, after an owner or admin check) | Sets the workspace's home market. `core.workspace_location_json(workspace)` is the shape every reader returns. See [LOCATION.md](./LOCATION.md) |
 | `core.rpc_workspace_plan(workspace_id, app)` | member | The Plan row: tier, trial, billing status, renewal |
 | `core.has_app(workspace_id, app)` | member, server | True when the workspace holds an open entitlement for the app. An internal app counts only with an admin grant. False for outsiders |
 | `core.rpc_create_invite`, `rpc_accept_invite`, `rpc_set_member_role`, `rpc_remove_member` | owner, admin, invitee | Membership changes. A workspace always keeps an owner |
